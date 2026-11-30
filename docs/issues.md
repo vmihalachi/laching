@@ -13,6 +13,9 @@ any side. It is what makes the next release a minor while 0.x (a major from 1.0)
 release notes, which GitHub writes from the merged pull requests' titles: so give a pull request a title that says what
 changed for an app, and label it `breaking` when it is.
 
+`main` has no required checks, so `gh pr merge --auto` merges at once instead of waiting for them: merge only after
+`gh pr checks N` shows every check green.
+
 - Read the issue before starting, and work only on what it says. A `decision` issue waits for the owner's choice in
   its comments.
 - Write what you found as a comment as you go, tick its checkboxes as they're done, and close it from the commit or

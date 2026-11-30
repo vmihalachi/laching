@@ -135,3 +135,15 @@ everything else at the tag. It commits nothing: read each app's diff, build what
 (the landing page's `@laching/landing` change inside its own repository first). A change that spans Laching and the
 apps is tried before the release with `companion.py link` in each app (`tools/README.md`, *Moving to a release, or
 trying one first*).
+
+Traps when an app moves:
+
+- **The landing's install fails with `ETARGET`** right after the release: npm's cache has not seen the new
+  `@laching/landing` yet. Install with `npm install --prefer-online` (mybackhurts, sunnysays).
+- **pagliacci's landing uses pnpm**, which refuses a version this new: add it to `minimumReleaseAgeExclude` in the
+  landing's `pnpm-workspace.yaml` first.
+- **`git push` in an app fails with "src refspec … must name a ref"**: the push recurses into the `laching`
+  submodule (`git config push.recurseSubmodules`), whose remote branches are stale because the bump fetched only
+  the tag. `git -C laching fetch origin`, then push again.
+- **A Swift test run fails on a module of Laching it cannot load**, right after the bump: the build folder holds the
+  old module. Run `xcodebuild clean test` once.
