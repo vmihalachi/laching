@@ -26,7 +26,7 @@ The hook refuses these whole; read them as the table says.
 |---|---|
 | Where is X, what does each product import, what runs on which OS | `docs/layout.md` |
 | The full conventions, with their examples | `docs/conventions.md` |
-| How an issue is written and worked, the labels | `docs/issues.md` |
+| How an issue is written and worked, the labels, merging a pull request | `docs/issues.md` |
 | Vector formats | `conformance/README.md` |
 | The companion apps' tools | `tools/README.md` |
 | A new consumer app from zero: the packages, the submodule, `companion.json`, the hook, the skills | `docs/getting-started.md` |
@@ -104,6 +104,7 @@ Step-by-step procedures for the multi-step changes live in `.agents/skills/` (li
 - `port-to-kotlin`: mirroring a Swift change in `kotlin/`, or changing an Android service there.
 - `change-tool`: adding or changing a tool in `tools/` or a `companion.json` key it reads.
 - `release`: cutting a release (`release.yml`, a dry run first), what ships, moving the apps.
+- `hand-check-windows`: a `hand-check` issue's Windows checks from a Mac, in the Parallels VM (UI Automation, touch).
 
 ## Conventions
 
