@@ -337,7 +337,7 @@ write first. An app without the key gets the work files and the listing it alway
 ## `l10n-style.py`
 
 The mistakes a translator makes without knowing a language's conventions, caught by pattern across everything the app
-says: the wrong form of address (Sie in German, usted in Spanish, a casual ending in Japanese), another language's
+says: the wrong form of address (Sie in German, usted or vos in Spanish, a casual ending in Japanese), another language's
 letters or words (a Danish ø in Swedish, a traditional character in Simplified Chinese, a European Portuguese word in
 Brazilian text), a cedilla ş/ţ in Romanian, half-width punctuation in Japanese and Chinese, a term the app decided
 against, and a string left in the source language.
@@ -364,8 +364,11 @@ then tests the shipped rules alone) and `verify.sh` doesn't run it.
 
 **What it reads**, each a surface a rule can name in `surfaces` (only there) or `skipSurfaces` (everywhere else): `app`
 and `plist` (the String Catalogs, with every plural and substitution form), `landing` (`<l10n.landing>/<lang>.json`),
-`store` (`<store.dir>/<lang>.md`, without the keyword and search-term fields, which are word lists), `legal`, and one
-per text file. A finding names the language, the surface and the key or line, the rule, the offending piece and why:
+`store` (`<store.dir>/<lang>.md`: the fields alone, each the block under its `` ### … `field.id` `` heading as
+[`store/check.py`](#storecheckpy) reads it, so the file's title and its notes for the maintainer are no text; without
+the keyword and search-term fields, which are word lists), `legal`, and one per text file. A phrase the bank lists for
+some languages only (`languages` in `<conformance.dir>/phrases.json`) is read in those languages and in no other. A
+finding names the language, the surface and the key or line, the rule, the offending piece and why:
 
 ```text
 de app:Say something: formal-address: “Sie” in “Bitte schließen Sie andere Apps.”: the formal Sie/Ihr; the app says du
@@ -375,9 +378,13 @@ de landing:hero.title: untranslated: “A friend at your desk” is the en text
 **A rule** is a regular expression that must not match (`pattern`), the reason a translator is shown (`why`), examples
 that prove it (`bad` must match, `good` must not), and optionally `unit` (`string`, the default, or `sentence`: each
 sentence without its closing punctuation, for a rule about endings), `surfaces` or `skipSurfaces`, and `allow`:
-patterns that let a unit by when a finding is right as it stands. Text is matched as a reader sees it: without tags,
-entities and format specifiers. `untranslated` flags a string of at least `minWords` words (3) that reads exactly as
-its source text; its `allow` patterns are matched against `surface:key`.
+patterns that let a unit by when a finding is right as it stands. An `allow` lets the whole unit by, with every other
+mistake in it: a word that only looks like the mistake (« assez » beside a French -ez verb) is left out in the
+`pattern` itself, with a lookahead, and `allow` is for a string that is right as a whole. Text is matched as a reader
+sees it: without tags, entities and format specifiers. `untranslated` flags a string of at least `minWords` words (3)
+that reads exactly as its source text; its `allow` patterns are matched against `surface:key`. A language-scoped phrase
+has no source text to compare with (what the catalog keeps as its source is the line in its own language), so it is
+never untranslated and needs no `allow`.
 
 **Whose rules, and how they merge.** The rules about a language itself ship with Laching
 ([`l10n-style-rules.json`](l10n-style-rules.json)), written for the informal register of a friendly consumer app; no

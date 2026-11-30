@@ -40,11 +40,15 @@ language's style guide, `<l10n.styleDir>/<lang>.md`, and `laching/tools/l10n-sty
   badly passes it, and is the second reader's to find (step 7). The rules about a language ship with Laching; the
   app's `<l10n.styleDir>/rules.json` adds its term rules and its `allow` entries (how the two merge:
   `laching/tools/README.md`, *`l10n-style.py`*). A finding that is right as it stands goes in the rule's `allow`,
-  never around the check. When a review settles a term or finds a new kind of mistake, add it to the guide, and to
-  the rules when a pattern can catch it (with a `bad` and a `good` example; `--self-test` proves them).
+  never around the check; an `allow` lets its whole string by, so a word that only looks like the mistake is left
+  out in the pattern instead. Of a store listing it reads the fields alone (the block under each heading), never the
+  file's notes. When a review settles a term or finds a new kind of mistake, add it to the guide, and to the rules
+  when a pattern can catch it (with a `bad` and a `good` example; `--self-test` proves them). A mistake about the
+  language itself (a form of address, a regional word) is worth an issue on Laching, whose rules every app gets.
 - **Language-scoped phrases.** A phrase listed for some languages (`languages` in the bank) exists only there: its
   keys are required in those languages and skipped everywhere else (`status`, `check`, `export`, `export-windows`).
-  Its source text is in its own language (an Italian-only joke is written in Italian).
+  Its source text is in its own language (an Italian-only joke is written in Italian), so `l10n-style.py` reads it
+  in its languages alone and never reports it as left in the source language: it needs no `untranslated.allow`.
 - Recorded voices say exactly the catalog text: a changed line is *pending* in every voiced language until it's
   re-recorded (`voice` skill); users never hear it meanwhile.
 - **A phrase with two numbers counts one through a substitution.** A plural over both (`%lld of %lld earned`) makes

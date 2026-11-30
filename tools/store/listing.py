@@ -70,20 +70,27 @@ def google_field(apple_field: str) -> str:
     return "google." + apple_field.removeprefix("apple.")
 
 
-def parse(path: Path) -> dict[str, str]:
-    """Maps each field id to the first ```text block after its heading."""
+def blocks(path: Path) -> dict[str, tuple[int, list[str]]]:
+    """What a listing file ships, and where: each field id with the first ```text block after its heading, as the
+    file's line number of the block's first line and the block's lines. Everything else in the file (its title, the
+    notes for whoever fills the store's forms) is for the maintainer and reaches no store."""
     fields, key, block = {}, None, None
-    for line in path.read_text(encoding="utf-8").split("\n"):
+    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
         if block is not None:
             if line == "```":
-                fields[key], key, block = "\n".join(block), None, None
+                fields[key], key, block = block, None, None
             else:
-                block.append(line)
+                block[1].append(line)
         elif match := HEADING.match(line):
             key = match.group(1)
         elif line == "```text" and key:
-            block = []
+            block = (number + 1, [])
     return fields
+
+
+def parse(path: Path) -> dict[str, str]:
+    """Maps each field id to the first ```text block after its heading."""
+    return {key: "\n".join(lines) for key, (_, lines) in blocks(path).items()}
 
 
 class Listing:
