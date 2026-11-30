@@ -43,16 +43,33 @@
         "why": "usted or vosotros; the app says tú",
         "bad": ["Cierre usted las otras apps.", "Vuestro historial", "Si queréis"],
         "good": ["Cierra las otras apps.", "Tu historial"]
+      },
+      {
+        "id": "voseo",
+        "pattern": "\\b(?:[Vv]os|[Qq]uerés|[Pp]odés|[Tt]enés|[Ss]abés|[Hh]acé|[Mm]irá|[Vv]ení|[Dd]ecí|[Aa]ndá)\\b",
+        "why": "vos or a verb in its form (voseo); the app says tú",
+        "bad": ["Hacé clic cuando vos quieras.", "Cuando querés, mirá esto.", "Vení a ver."],
+        "good": ["Haz clic cuando quieras.", "Cuando quieras, mira esto.", "Ven a ver.", "Tu voz", "Te veo"]
       }
     ],
     "fr": [
       {
         "id": "formal-address",
-        "pattern": "(?<!-)\\b(?:[Vv]ous|[Vv]otre|[Vv]os)\\b|\\b[A-Za-zàâçéèêëîïôûù]{3,}ez\\b",
-        "why": "vous, votre or a -ez verb; the app says tu",
-        "allow": ["\\b(?:assez|chez|nez|rez)\\b(?![^.]*\\b(?:[Vv]ous|[Vv]otre|[Vv]os)\\b)"],
-        "bad": ["Fermez les autres apps.", "Votre historique", "Levez-vous."],
-        "good": ["Ferme les autres apps.", "Ton historique", "Lève-toi.", "C'est assez pour aujourd'hui."]
+        "pattern": "(?i:(?<!-)\\b(?:vous|votre|vos|vôtres?)\\b|\\b(?!(?:assez|chez|rendez-vous)\\b)[^\\W\\d_]{2,}ez\\b|\\bêtes\\b|\\b(?:dites|faites)-)|\\b(?:Dites|Faites)\\b",
+        "why": "vous, votre, le vôtre or a verb in the vous form (-ez, êtes, dites, faites); the app says tu",
+        "bad": [
+          "Fermez les autres apps.", "Votre historique", "Levez-vous.", "Avez-vous une minute ?", "Vous êtes prêt ?",
+          "Il est sur votre bureau, assez discret.", "Un compagnon chez vous.",
+          "Cliquez dessus, puis sur Dis quelque chose, et il parle tout de suite.",
+          "Dites-lui Chut : il pique du nez et se tait.",
+          "Il parle tout de suite ; dites-lui chut et il pique du nez, puis se tait.",
+          "Faites une pause.", "À VOTRE GOÛT", "VOS HEURES, VOTRE RYTHME", "CLIQUEZ ICI", "Ce tournesol est le vôtre."
+        ],
+        "good": [
+          "Ferme les autres apps.", "Ton historique", "Lève-toi.", "C'est assez pour aujourd'hui.", "Reste chez toi.",
+          "Dis-lui Chut : il pique du nez et se tait.", "Prends rendez-vous avec ta chaise.", "Tu es prêt ?",
+          "Les pauses faites aujourd'hui", "Ces choses-là sont dites.", "À TON GOÛT", "Ce tournesol est le tien."
+        ]
       }
     ],
     "it": [
@@ -150,11 +167,19 @@
         "good": ["Seu histórico", "Você decide.", "Tudo certo"]
       },
       {
+        "id": "tu-imperative",
+        "pattern": "(?:^|[.!?…:]\\s)(?:Clica|Arrasta|Aperta|Pressiona)\\b",
+        "why": "an imperative in the tu form; with você it is Clique, Arraste, Aperte, Pressione",
+        "unit": "sentence",
+        "bad": ["Clica em mim!", "Pronto. Arrasta para a barra de menus.", "Dica: Aperta o botão."],
+        "good": ["Clique em mim!", "Arraste para a barra de menus.", "Quando você clica, ele responde.", "Ele aperta os olhos."]
+      },
+      {
         "id": "european-portuguese",
-        "pattern": "\\b(?:ecrãs?|telemóve(?:l|is)|utilizador(?:es|a)?|ficheiros?|câmaras?|registos?|contactos?|factos?|secç(?:ão|ões)|equipas?|connosco|definições|[Ee]st(?:á|ou|ás|ão|amos) a \\w+r)\\b",
-        "why": "a European Portuguese word or construction; use the Brazilian one (tela, celular, usuário, arquivo, câmera, registro, ajustes, está fazendo)",
-        "bad": ["A câmara está ligada.", "Abre as definições.", "Está a contar."],
-        "good": ["A câmera está ligada.", "Abra os ajustes.", "Está contando."]
+        "pattern": "\\b(?:ecrãs?|telemóve(?:l|is)|utilizador(?:es|a)?|ficheiros?|câmaras?|registos?|contactos?|factos?|secç(?:ão|ões)|equipas?|connosco|definições|[Aa]plicaç(?:ão|ões)|[Ee]st(?:á|ou|ás|ão|amos) a \\w+r)\\b",
+        "why": "a European Portuguese word or construction; use the Brazilian one (tela, celular, usuário, arquivo, câmera, registro, ajustes, app or aplicativo, está fazendo)",
+        "bad": ["A câmara está ligada.", "Abre as definições.", "Está a contar.", "Abra a aplicação.", "Aplicações abertas"],
+        "good": ["A câmera está ligada.", "Abra os ajustes.", "Está contando.", "Abra o app.", "Avaliar o aplicativo"]
       }
     ],
     "ro": [

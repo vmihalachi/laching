@@ -47,7 +47,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/ios-destination.py": ("test_ci_macos", "test_ios_destination"),
     "tools/l10n-style.py": ("test_l10n_style", "test_scripts"),  # verify.sh runs it
     "tools/l10n-style-rules.json": ("test_l10n_style",),
-    "tools/l10n.py": ("test_l10n",),
+    "tools/l10n.py": ("test_l10n", "test_l10n_style"),  # l10n-style.py asks it which phrases are scoped
     "tools/layoutcheck.py": ("test_screens", "test_scripts"),  # check-layout-ios.py and -android.py
     "tools/phrases.py": ("test_l10n",),
     "tools/release-gate.py": ("test_release_gate",),
@@ -57,6 +57,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/sim.py": ("test_ci_macos", "test_screens", "test_scripts"),  # ios-destination.py, check-layout-ios.py
     "tools/smoke-release.sh": ("test_ci_macos",),
     "tools/store-screenshots.py": ("test_scripts",),
+    "tools/store/listing.py": ("test_store", "test_push_microsoft", "test_push_google", "test_l10n_style"),  # l10n-style.py
     "tools/store/*": ("test_store", "test_push_microsoft", "test_push_google"),
     "tools/synth.py": ("test_synth", "test_scripts"),
     "tools/verify-lock.py": ("test_verify",),

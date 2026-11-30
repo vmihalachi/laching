@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests for tools/l10n-style.py and the rules it ships (tools/l10n-style-rules.json) over the fixture app: the shipped
-rules against their own examples, every surface it reads, a string left in the source language, a language without a
-guide or without rules, how an app's `rules.json` merges over the shipped rules, and the exit codes."""
+rules against their own examples, every surface it reads (of a store listing its fields alone), a string left in the
+source language and a phrase that has none, a language without a guide or without rules, how an app's `rules.json`
+merges over the shipped rules, and the exit codes."""
 
 from __future__ import annotations
 
@@ -105,10 +106,33 @@ class ShippedRulesTests(unittest.TestCase):
         self.assertEqual(caught("de", "<b>Sie</b> kommen wieder, sobald du die App öffnest."), [], "they, at a sentence's start")
         self.assertEqual(caught("de", "Schließ %1$@, wenn <b>Sie</b> fertig&nbsp;sind."), ["formal-address"], "as a reader sees it")
 
+    def test_the_form_of_address_a_language_has_more_than_one_way_to_miss(self):
+        rules = style.Rules(None)
+        found = lambda lang, text: [rule.match(text) for rule in rules.of(lang) if rule.match(text)]
+        # French: a word that only looks like a vous verb lets nothing else in its string by.
+        self.assertEqual(found("fr", "Cliquez dessus, puis sur Dis quelque chose. Dis-lui Chut : il pique du nez."), ["Cliquez"])
+        self.assertEqual(found("fr", "C'est assez : fermez tout et restez chez toi."), ["fermez"])
+        self.assertEqual(found("fr", "Dites-lui Chut : il pique du nez et se tait."), ["Dites-"], "no -ez and no vous")
+        self.assertEqual(found("fr", "Il parle ; dites-lui chut et il pique du nez."), ["dites-"], "mid-sentence too")
+        self.assertEqual(found("fr", "Faites une pause."), ["Faites"])
+        self.assertEqual(found("fr", "Les pauses faites aujourd'hui, les choses dites hier."), [], "participles")
+        self.assertEqual(found("fr", "Prends rendez-vous, c'est assez simple chez toi : il pique du nez."), [])
+        self.assertEqual(found("fr", "VOS HEURES, VOTRE RYTHME"), ["VOS"], "a heading in capitals")
+        self.assertEqual(found("fr", "Ce tournesol est le vôtre."), ["vôtre"])
+        self.assertNotIn("allow", next(rule for rule in json.loads(style.SHIPPED.read_text("utf8"))["languages"]["fr"]
+                                       if rule["id"] == "formal-address"), "the pattern leaves the look-alikes out itself")
+        # Spanish: vos is neither usted nor vosotros.
+        self.assertEqual(found("es", "Hacé clic cuando vos quieras."), ["Hacé"])
+        self.assertEqual(found("es", "Cuando quieras, yo te aviso con mi voz."), [])
+        # Brazilian Portuguese: the tu form of a verb only the user does, and the European word for an app.
+        self.assertEqual(found("pt-BR", "Pronto. Clica em mim!"), ["Clica"])
+        self.assertEqual(found("pt-BR", "Quando você clica, ele responde. Clique de novo."), [], "with você it is the indicative")
+        self.assertEqual(found("pt-BR", "Abra a aplicação."), ["aplicação"])
+
     def test_a_regional_code_gets_its_languages_rules(self):
         rules = style.Rules(None)
         self.assertEqual([rule.id for rule in rules.of("es-MX")], [rule.id for rule in rules.of("es")])
-        self.assertEqual([rule.id for rule in rules.of("pt-BR")], ["tu-address", "european-portuguese"], "its own")
+        self.assertEqual([rule.id for rule in rules.of("pt-BR")], ["tu-address", "tu-imperative", "european-portuguese"], "its own")
         self.assertIsNone(rules.of("fi"), "none shipped and none of the app's: the check says so")
 
 
@@ -166,6 +190,41 @@ class CheckTests(StyleTestCase):
         self.assertEqual([line.split(": ")[0] for line in self.run_check("--lang", "de")[1][:-1]], ["de app:Say something"])
         self.rules({}, untranslated={"allow": ["^app:Hello\\. This"]})
         self.assertEqual(self.run_check(), (0, ["l10n-style: ok"]), "what the app allows is added")
+
+    def test_a_phrase_of_some_languages_only_has_no_source_text(self):
+        self.rules({}, untranslated={"minWords": 2})
+        self.assertEqual(self.run_check(), (0, ["l10n-style: ok"]), "phrase.ciao is Italian in the bank and in the catalog")
+        self.say("phrase.hello", "it", "Hello there.")
+        self.assertEqual(self.run_check()[1][:-1], ["it app:phrase.hello: untranslated: “Hello there.” is the en text"],
+                         "a phrase of every language still has one")
+        self.say("phrase.hello", "it", "Ciao.")
+        self.say("phrase.ciao", "it", "La preghiamo di salutare tutti!")
+        self.say("phrase.ciao", "de", FORMAL)
+        code, lines = self.run_check()
+        self.assertEqual(len(lines), 2, lines)
+        self.assertIn("it app:phrase.ciao: formal-or-plural-address: “La preghiamo”", lines[0],
+                      "the language's rules read it where it exists, and nothing does anywhere else")
+        scoped = {"phrase.ciao": {"it"}}
+        config = companion.load()
+        self.assertEqual(style.catalog_strings(self.catalog, "it", "en", scoped)["phrase.ciao"],
+                         ("La preghiamo di salutare tutti!", ""))
+        self.assertNotIn("phrase.ciao", style.catalog_strings(self.catalog, "de", "en", scoped))
+        self.assertEqual(style.collect(config, "it")["app:phrase.hello"], ("Ciao.", "Hello there."))
+        self.assertNotIn("app:phrase.ciao", style.collect(config, "de"))
+
+    def test_a_listing_is_read_field_by_field(self):
+        listing = self.root / "store-listing" / "de.md"
+        text = listing.read_text("utf8")
+        heading = "### Subtitle `apple.subtitle`\n"
+        notes = ("Copy each block into its field, wenn Sie fertig sind.\n\n```sh\nfür Sie\n```\n\n"
+                 "## Notizen für Sie\n\n```text\nUnter keinem Feld: für Sie\n```\n\n")
+        listing.write_text(text.replace(heading, notes + heading + "\nShown under the name, für Sie.\n"), "utf8")
+        self.assertEqual(self.run_check(), (0, ["l10n-style: ok"]), "the notes for whoever fills the forms reach no store")
+        config = companion.load()
+        keys = [key.rsplit(":", 1)[0] for key in style.collect(config, "de") if key.startswith("store:")]
+        fields = [field for field in style.listing.parse(listing) if "keywords" not in field and "search" not in field]
+        self.assertEqual(list(dict.fromkeys(keys)), [f"store:{field}" for field in fields], "what store/check.py reads")
+        self.assertIn("apple.subtitle", fields)
 
     def test_the_store_listing_without_its_word_lists(self):
         listing = self.root / "store-listing" / "de.md"

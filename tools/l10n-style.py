@@ -30,7 +30,11 @@ A language needs a guide, and rules from one side or the other: for one this too
 Catalogs, `l10n.catalog` and `l10n.plist`), `landing` (`<l10n.landing>/<lang>.json`), `store` (`<store.dir>/<lang>.md`,
 without the keyword and search-term fields), `legal` (`l10n.legalPages`: HTML pages, one per language), and one surface
 per JSON text file with an object per language, named as the file without `.json` (`screenshots.store.captions`, whose
-`shot` names are no text, and `l10n.textFiles`). Standard library only.
+`shot` names are no text, and `l10n.textFiles`). Of a listing file only the fields are read (the block under each
+`### … `field.id`` heading, as `store/check.py` reads them): its title and its notes for the maintainer reach no store.
+A phrase the bank lists for some languages only (`languages` in `<conformance.dir>/phrases.json`) is read in those
+languages alone and is never "left in the source language": its source text is written in its own. Standard library
+only.
 
   python3 laching/tools/l10n-style.py [--lang ja ...]    # 0 when clean, 1 with one line per finding
   python3 laching/tools/l10n-style.py --self-test        # every rule catches its `bad` and passes its `good`
@@ -46,7 +50,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parent / "store"))
 import companion  # noqa: E402
+import l10n  # noqa: E402
+import listing  # noqa: E402
 from companion import base_language  # noqa: E402
 
 NAME = "l10n-style"
@@ -81,8 +88,10 @@ def flatten(node, prefix: str = "") -> dict[str, str]:
     return out
 
 
-def catalog_strings(path: Path, lang: str, source: str) -> dict[str, tuple[str, str]]:
-    """A String Catalog's strings in `lang`, by key (and plural or substitution form): (text, source text)."""
+def catalog_strings(path: Path, lang: str, source: str, scoped: dict[str, set[str]] | None = None) -> dict[str, tuple[str, str]]:
+    """A String Catalog's strings in `lang`, by key (and plural or substitution form): (text, source text). A key in
+    `scoped` (a phrase that exists in those languages only, `l10n.scoped_keys`) is left out of every other language,
+    and where it exists it has no source text: what the catalog keeps as its source is the line in its own language."""
     out: dict[str, tuple[str, str]] = {}
 
     def forms(key: str, entry: dict, code: str) -> dict[str, str]:
@@ -102,7 +111,10 @@ def catalog_strings(path: Path, lang: str, source: str) -> dict[str, tuple[str, 
     for key, entry in json.loads(path.read_text("utf8"))["strings"].items():
         if entry.get("shouldTranslate") is False:
             continue
-        english = forms(key, entry, source)
+        only = (scoped or {}).get(key)
+        if only is not None and base_language(lang) not in only:
+            continue
+        english = {} if only is not None else forms(key, entry, source)
         for form, text in forms(key, entry, lang).items():
             fallback = english.get(form.rsplit(".", 1)[0] + ".other" if "." in form else "other", "")
             out[f"{key}[{form}]" if form else key] = (text, english.get(form, english.get("", fallback)))
@@ -132,9 +144,10 @@ def collect(config: companion.Config, lang: str) -> dict[str, tuple[str, str]]:
     source text when the two are paired key by key (empty otherwise)."""
     source = config.source_language
     out: dict[str, tuple[str, str]] = {}
-    for surface, key in (("app", "l10n.catalog"), ("plist", "l10n.plist")):
+    # The phrases live in the app's catalog, so only there can a key be scoped.
+    for surface, key, scoped in (("app", "l10n.catalog", l10n.scoped_keys(config.phrases_file)), ("plist", "l10n.plist", None)):
         if (path := config.path(key)) and path.is_file():
-            for name, pair in catalog_strings(path, lang, source).items():
+            for name, pair in catalog_strings(path, lang, source, scoped).items():
                 out[f"{surface}:{name}"] = pair
     if (landing := config.path("l10n.landing")) and (path := landing / f"{lang}.json").is_file():
         reference = landing / f"{source}.json"
@@ -142,12 +155,10 @@ def collect(config: companion.Config, lang: str) -> dict[str, tuple[str, str]]:
         for name, text in flatten(json.loads(path.read_text("utf8"))).items():
             out[f"landing:{name}"] = (text, english.get(name, ""))
     if (store := config.path("store.dir")) and (path := store / f"{lang}.md").is_file():
-        field = ""
-        for number, line in enumerate(path.read_text("utf8").splitlines(), 1):
-            if line.startswith("#"):
-                field = (re.search(r"`([^`]+)`", line) or re.search(r"#+\s*(.*)", line)).group(1)
-            elif line.strip() and not line.startswith("```") and not any(word in field for word in WORD_LISTS):
-                out[f"store:{field}:{number}"] = (line, "")
+        # Only what ships: the fields, each line under the number the file has it on.
+        for field, (first, lines) in listing.blocks(path).items():
+            if not any(word in field for word in WORD_LISTS):
+                out.update({f"store:{field}:{number}": (line, "") for number, line in enumerate(lines, first) if line.strip()})
     for path, shots in text_files(config):
         if not path.is_file():
             continue

@@ -24,9 +24,13 @@ HERE = Path(__file__).resolve().parent
 
 class CoveringTests(unittest.TestCase):
     def test_a_tool_runs_its_own_tests_and_the_shared_files_check(self):
-        self.assertEqual(covering.covering(["tools/l10n.py"]), ["test_l10n", "test_scripts.SharedFilesTests"])
+        self.assertEqual(covering.covering(["tools/l10n.py"]), ["test_l10n", "test_l10n_style", "test_scripts.SharedFilesTests"],
+                         "its own and those of the tool that imports it")
         self.assertEqual(covering.covering(["tools/windows/vm.py"]), ["test_scripts.SharedFilesTests", "test_vm"])
         self.assertEqual(covering.covering(["tools/store/push.py", "tools/store/listing.py"]),
+                         ["test_l10n_style", "test_push_google", "test_push_microsoft", "test_scripts.SharedFilesTests",
+                          "test_store"])
+        self.assertEqual(covering.covering(["tools/store/push.py"]),
                          ["test_push_google", "test_push_microsoft", "test_scripts.SharedFilesTests", "test_store"])
         self.assertEqual(covering.covering(["tools/windows/assets.py"]), ["test_scripts.SharedFilesTests", "test_windows"])
         self.assertEqual(covering.covering(["tools/landing/src/index.ts"]), ["test_scripts.SharedFilesTests"])
@@ -40,7 +44,7 @@ class CoveringTests(unittest.TestCase):
 
     def test_a_test_file_covers_itself_and_the_whole_module_wins(self):
         self.assertEqual(covering.covering(["tools/tests/test_vm.py"]), ["test_scripts.SharedFilesTests", "test_vm"])
-        self.assertEqual(covering.covering(["tools/tests/test_scripts.py", "tools/l10n.py"]), ["test_l10n", "test_scripts"])
+        self.assertEqual(covering.covering(["tools/tests/test_scripts.py", "tools/voice.py"]), ["test_scripts", "test_voice"])
 
     def test_a_shared_or_unknown_file_runs_them_all(self):
         for path in ("tools/companion.py", "tools/companion.schema.json", "tools/verify-lib.sh", "tools/tests/run.py",
@@ -169,8 +173,8 @@ class VerifyFastTests(unittest.TestCase):
             shutil.copy2(REPO / name, self.root / name)
         (self.root / "scripts/fixture-art.sh").write_text("#!/usr/bin/env bash\nexit 0\n", "utf8")
         (self.root / "scripts/fixture-art.sh").chmod(0o755)
-        for module, name in (("test_l10n", "L10nTests"), ("test_vm", "VmTests"), ("test_scripts", "ScriptTests"),
-                             ("test_scripts", "SharedFilesTests")):
+        for module, name in (("test_l10n", "L10nTests"), ("test_l10n_style", "StyleTests"), ("test_vm", "VmTests"),
+                             ("test_scripts", "ScriptTests"), ("test_scripts", "SharedFilesTests")):
             with (self.root / "tools/tests" / f"{module}.py").open("a", encoding="utf8") as f:
                 f.write(FAKE_TEST.format(module=module, name=name))
         git(self.root, "init", "-q")
@@ -191,16 +195,16 @@ class VerifyFastTests(unittest.TestCase):
         with (self.root / "tools/l10n.py").open("a", encoding="utf8") as f:
             f.write("# changed\n")
         out, ran = self.verify("--fast")
-        self.assertIn("ok    tools tests (test_l10n test_scripts.SharedFilesTests)", out)
-        self.assertEqual(ran, ["test_l10n.L10nTests", "test_scripts.SharedFilesTests"])
+        self.assertIn("ok    tools tests (test_l10n test_l10n_style test_scripts.SharedFilesTests)", out)
+        self.assertEqual(ran, ["test_l10n.L10nTests", "test_l10n_style.StyleTests", "test_scripts.SharedFilesTests"])
         out, ran = self.verify()
         self.assertIn("ok    tools tests\n", out, "without --fast, every test")
-        self.assertEqual(len(ran), 4)
+        self.assertEqual(len(ran), 5)
 
     def test_fast_runs_them_all_for_a_shared_file_or_a_deleted_one(self):
         with (self.root / "tools/verify-lib.sh").open("a", encoding="utf8") as f:
             f.write("# changed\n")
-        self.assertEqual(len(self.verify("--fast")[1]), 4)
+        self.assertEqual(len(self.verify("--fast")[1]), 5)
         git(self.root, "checkout", "--", "tools/verify-lib.sh")
         (self.root / "tools/windows/vm.py").unlink()
         self.assertEqual(self.verify("--fast")[1], ["test_scripts.SharedFilesTests", "test_vm.VmTests"])
