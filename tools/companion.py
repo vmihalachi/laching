@@ -330,6 +330,18 @@ def derived(config: Config) -> dict[str, str]:
         f"^({'|'.join(ere(d) for d in str_roots if d)})/.*\\.swift$" if any(str_roots) else "", "\\.xcstrings$",
         f"^{ere(landing_i18n)}/" if landing_i18n else "", "^companion\\.json$", *pin,
     ] if part)
+    # What l10n-style.py reads, for an app with style guides: the catalogs, the landing page's i18n, the store listing,
+    # the JSON text files, the legal pages (one path per language), the guides and rules, the config and the tool.
+    style = rel("l10n.styleDir")
+    captions = rel("screenshots.store.captions")
+    values["RE_STYLE"] = "|".join(part for part in [
+        f"^{ere(style)}/", "\\.xcstrings$", f"^{ere(landing_i18n)}/" if landing_i18n else "",
+        f"^{ere(store)}/[^/]+\\.md$" if store else "",
+        *(f"^{ere(file)}$" for file in [captions, *config.get("l10n.textFiles", [])] if file),
+        *("^" + "[^/]+".join(ere(piece) for piece in re.split(r"\{lang(?::lower)?\}", page)) + "$"
+          for page in config.get("l10n.legalPages", [])),
+        "^companion\\.json$", *pin,
+    ] if part) if style else never
     values["RE_CSHARP"] = f"^{ere(windows)}/.*\\.cs$" if windows else never
     # The shared build settings and SDK pin. With central package management the Laching.* versions live in
     # Directory.Packages.props, so a bump runs every Windows test and build that compiles against them.

@@ -607,6 +607,35 @@ while not (state / "killed").exists():
         self.assertIn("ok    the slow one", self.run_script("verify.sh", "--", "notes/a.json").stdout)
         self.assertEqual((self.root / "slow.txt").read_text().strip(), "ran", "run from the app's root")
 
+    def test_verify_checks_the_translations_style_with_style_guides(self):
+        ran = lambda result: [line for line in result.stdout.splitlines() if "l10n-style" in line]
+        listing = self.run_script("verify.sh", "--fast", "--", "store-listing/de.md")
+        self.assertEqual(ran(listing), [], "no l10n.styleDir: nothing to check the text against")
+        self.assertEqual(ran(self.run_script("verify.sh", "--all", "--fast")), [], "nor with --all")
+        config = self.root / "companion.json"
+        data = json.loads(config.read_text("utf8"))
+        data["l10n"]["styleDir"] = "macos/scripts/l10n-style"
+        config.write_text(json.dumps(data), "utf8")
+        guides = self.root / "macos" / "scripts" / "l10n-style"
+        guides.mkdir()
+        (guides / "it.md").write_text("# Italian\n\nSay tu.\n", "utf8")
+        # A guide and the listing are Markdown, which the other app checks leave alone: here they are what is checked.
+        guide = self.run_script("verify.sh", "--fast", "--", "macos/scripts/l10n-style/it.md")
+        self.assertEqual(guide.returncode, 1, guide.stdout + guide.stderr)
+        self.assertEqual(ran(guide)[:2], ["ok    l10n-style.py --self-test", "FAIL  l10n-style.py"])
+        self.assertIn("de: no style guide (macos/scripts/l10n-style/de.md)", guide.stdout)
+        (guides / "de.md").write_text("# German\n\nSay du.\n", "utf8")
+        for path in ("store-listing/de.md", "macos/scripts/l10n-style/rules.json", "companion.json"):
+            result = self.run_script("verify.sh", "--fast", "--", path)
+            self.assertEqual(ran(result), ["ok    l10n-style.py --self-test", "ok    l10n-style.py"], path + result.stderr)
+        self.assertEqual(ran(self.run_script("verify.sh", "--fast", "--", "macos/Fixture/A.swift", "notes.md")), [])
+        listing = self.root / "store-listing" / "de.md"
+        listing.write_text(listing.read_text("utf8").replace("Nichts verlässt deinen Mac.", "Nichts verlässt Ihren Mac."), "utf8")
+        formal = self.run_script("verify.sh", "--fast", "--", "store-listing/de.md")
+        self.assertEqual(formal.returncode, 1)
+        self.assertIn("FAIL  l10n-style.py", formal.stdout)
+        self.assertIn("formal-address: “Ihren” in “Nichts verlässt Ihren Mac.”", formal.stdout)
+
     def test_verify_all_skips_what_the_app_lacks(self):
         for tool in ("xcrun", "xcodegen", "dotnet"):
             self.fake(tool, "exit 0\n")

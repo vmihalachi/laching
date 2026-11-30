@@ -38,7 +38,7 @@ the app's `DESIGN.md` and `.agents/notes/add-phrase.md`: read them before writin
    that key's translations) and removes retired keys. `phrases.py check` runs in `verify.sh` and CI.
 4. **Tests**: a new tag or rule gets a `PhrasePicker` test in the app; otherwise the vectors cover it. If the app runs
    `BankAudit.floors`, keep every (language, skin, tag) above its floor.
-5. **Translate**: steps 3–7 of the `localization` skill (scoped keys are only asked for in their languages).
+5. **Translate**: steps 3–8 of the `localization` skill (scoped keys are only asked for in their languages).
 6. **Voice**: the new phrase stays unheard (pending) in every voiced language until each clip is recorded; a joke
    waits for all its parts. Once text and translations are final: the `voice` skill (`voice.py status`, then
    `render --dry-run`).

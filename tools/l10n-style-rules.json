@@ -1,0 +1,226 @@
+{
+  "//": "The rules l10n-style.py ships for every app: per language, patterns that must not appear in its text. They are about the language (the informal form of address a friendly consumer app uses, the script, the punctuation), never about a product: an app's own rules, its `allow` entries and its changes to these are in <l10n.styleDir>/rules.json, merged as tools/README.md says. `unit` is `string` (the default) or `sentence`; `surfaces` and `skipSurfaces` name where a rule applies or doesn't (app, plist, landing, store, legal, or a text file's name without .json); `allow` patterns let a unit by; `bad` must match and `good` must not (--self-test).",
+  "untranslated": {"minWords": 3, "allow": []},
+  "languages": {
+    "cs": [
+      {
+        "id": "formal-address",
+        "pattern": "\\b(?:[Vv]y|[Vv]ás|[Vv]ám|[Vv]ámi|[Vv]áš|[Vv]aš(?:e|i|í|u|eho|emu|ím|ich|em)?|[Jj]ste)\\b|\\b\\w+(?:něte|ejte|ujte|ěte|ajte)\\b",
+        "why": "vykání (vy, váš, jste, -te imperatives); the app says ty",
+        "bad": ["Zavřete ostatní aplikace, zkuste to znovu, klikněte.", "Vaše historie", "Jste připraveni?"],
+        "good": ["Zavři ostatní aplikace.", "Tvoje historie", "Jsi připraven(a)?"]
+      }
+    ],
+    "da": [
+      {
+        "id": "not-danish",
+        "pattern": "[äöÄÖ]|\\b(?i:hva|deg|meg|seg|uke|ikkje|och|inte|jag|att|noe|noen)\\b|\\bå\\b|\\bav\\s+\\w",
+        "why": "a Swedish or Norwegian letter or word in Danish text",
+        "bad": ["Ta en pause å strekk deg", "Övelse", "en del av dagen"],
+        "good": ["Tag en pause og stræk dig", "Øvelse", "en del af dagen", "av."]
+      },
+      {
+        "id": "formal-address",
+        "pattern": "(?<=[a-zäöüßæøåàèéìòù,;] )(?:De|Dem|Deres)\\b",
+        "why": "De/Dem/Deres; the app says du",
+        "bad": ["Hvis De vil"],
+        "good": ["Hvis du vil", "De kommer tilbage."]
+      }
+    ],
+    "de": [
+      {
+        "id": "formal-address",
+        "pattern": "(?<=[a-zäöüßæøåàèéìòù,;] )(?:Sie|Ihnen|Ihr(?:e[mnrs]?)?)\\b|\\bIhnen\\b",
+        "why": "the formal Sie/Ihr; the app says du",
+        "bad": ["Bitte schließen Sie andere Apps.", "Das gehört Ihnen.", "Wir zählen Ihre Wiederholungen."],
+        "good": ["Schließ andere Apps.", "Sie kommen wieder, sobald du die App öffnest.", "Deine Wiederholungen"]
+      }
+    ],
+    "es": [
+      {
+        "id": "formal-or-plural-address",
+        "pattern": "\\b(?:[Uu]sted(?:es)?|[Vv]osotr[oa]s|[Vv]uestr[oa]s?)\\b|\\w+(?:áis|éis)\\b",
+        "why": "usted or vosotros; the app says tú",
+        "bad": ["Cierre usted las otras apps.", "Vuestro historial", "Si queréis"],
+        "good": ["Cierra las otras apps.", "Tu historial"]
+      }
+    ],
+    "fr": [
+      {
+        "id": "formal-address",
+        "pattern": "(?<!-)\\b(?:[Vv]ous|[Vv]otre|[Vv]os)\\b|\\b[A-Za-zàâçéèêëîïôûù]{3,}ez\\b",
+        "why": "vous, votre or a -ez verb; the app says tu",
+        "allow": ["\\b(?:assez|chez|nez|rez)\\b(?![^.]*\\b(?:[Vv]ous|[Vv]otre|[Vv]os)\\b)"],
+        "bad": ["Fermez les autres apps.", "Votre historique", "Levez-vous."],
+        "good": ["Ferme les autres apps.", "Ton historique", "Lève-toi.", "C'est assez pour aujourd'hui."]
+      }
+    ],
+    "it": [
+      {
+        "id": "formal-or-plural-address",
+        "pattern": "(?<=[a-zäöüßæøåàèéìòù,;] )Lei\\b|\\b[Vv]o(?:i|str[oaie])\\b|\\bLa (?:preghiamo|invitiamo)\\b",
+        "why": "Lei or voi; the app says tu",
+        "bad": ["Se desidera, Lei può esportare.", "La vostra cronologia", "La preghiamo di riprovare."],
+        "good": ["Se vuoi, puoi esportare.", "La tua cronologia"]
+      }
+    ],
+    "ja": [
+      {
+        "id": "casual-ending",
+        "pattern": "(?<=[^\\W\\d_])(?<!です)(?<!ます)(?<!ません)(?<!ました)(?<!でした)(?<!ましょう)(?<!でしょう)(?<!ください)(?<!なさい)(?<!ですか)(?<!ますか)(?:よ|(?<!ますよ)(?<!ですよ)ね|かな|よう|だ)$",
+        "why": "a casual (タメ口) sentence ending; sentences are です・ます体",
+        "unit": "sentence",
+        "allow": ["(?:まだ|ただ|からだ|あいだ|むだ)$", "^.{0,4}$"],
+        "bad": ["時間切れなら全部カウントされるよ", "頭を下に向けないでね", "反対側へ倒れよう。", "1週間、しーんとしてたね。", "これは無料だ。"],
+        "good": ["履歴を開けませんでした。", "腰にこたえますよね。", "いい1週間でしたね。", "少し休みましょう。", "カメラにおまかせ", "保存", "まだ"]
+      },
+      {
+        "id": "stiff-keigo",
+        "pattern": "(?<!ありがとう)ございます|いたします|くださいませ|おります|させていただ",
+        "why": "stiff keigo; the voice is friendly です・ます",
+        "skipSurfaces": ["legal"],
+        "bad": ["お問い合わせはこちらでございます。", "通知いたします。"],
+        "good": ["ありがとうございます！", "通知します。"]
+      },
+      {
+        "id": "half-width-punctuation",
+        "pattern": "[ぁ-んァ-ヶー一-龥々][!?,](?!\\d)|[ぁ-んァ-ヶー一-龥々]\\s*[:;](?!\\d|//)",
+        "why": "half-width punctuation after Japanese text; use ！？、：",
+        "bad": ["信じられない?", "カメラ: オン", "すごい!"],
+        "good": ["信じられませんか？", "カメラ：オン", "Mac, Windows"]
+      }
+    ],
+    "ko": [
+      {
+        "id": "banmal-ending",
+        "pattern": "(?:했어|(?<=[가-힣])(?<!아)야|할게|줄게|잖아|거든|구나|(?<![방피이오공])해|돼|줘|봐|하자|(?<=[가-힣])지 ?마)[.!?~]",
+        "why": "a 반말 sentence ending; sentences are 해요체",
+        "bad": ["잠깐 일어나 봐!", "이건 무료야. 진짜야.", "고개 숙이지 마.", "같이 하자!"],
+        "good": ["잠깐 일어나 보세요!", "방해하지 않아요.", "무료예요.", "의자 스쿼트", "아야."]
+      },
+      {
+        "id": "stiff-ending",
+        "pattern": "(?:습니다|입니다|(?<!감사)합니다|됩니다|십시오|습니까)",
+        "why": "a stiff 합쇼체 ending; the app and its marketing use 해요체",
+        "skipSurfaces": ["legal"],
+        "bad": ["카메라를 시작할 수 없습니다.", "다시 시도하십시오."],
+        "good": ["카메라를 시작할 수 없어요.", "다시 시도해 주세요.", "감사합니다."]
+      }
+    ],
+    "nb": [
+      {
+        "id": "not-bokmal",
+        "pattern": "[äöÄÖ]|\\b(?i:af|hvad|dig|mig|sig|uge|ikkje|eg|kva|ein|eit|och|inte|jag|att|noget|nogen|kjem|berre)\\b",
+        "why": "a Danish or Swedish word, or a nynorsk form, in bokmål text",
+        "bad": ["en del af dagen", "Hvad nå?", "Eg veit ikkje"],
+        "good": ["en del av dagen", "Hva nå?", "Jeg vet ikke"]
+      },
+      {
+        "id": "formal-address",
+        "pattern": "(?<=[a-zäöüßæøåàèéìòù,;] )(?:De|Dem|Deres)\\b",
+        "why": "De/Dem/Deres; the app says du",
+        "bad": ["Hvis De vil"],
+        "good": ["Hvis du vil", "De kommer tilbake."]
+      }
+    ],
+    "nl": [
+      {
+        "id": "formal-address",
+        "pattern": "(?<=[A-Za-z,] )(?:u|uw)\\b|\\b(?:U|Uw)\\b",
+        "why": "u/uw; the app says je/jij",
+        "bad": ["Sluit u andere apps.", "Uw geschiedenis", "Wilt u doorgaan?"],
+        "good": ["Sluit andere apps.", "Je geschiedenis", "Uur", "%lld u", "2 u, 5 min"]
+      }
+    ],
+    "pl": [
+      {
+        "id": "formal-or-plural-address",
+        "pattern": "\\bPan(?:a|u|em|i|ią|stwo|stwa|stwu)?\\b|\\b\\w+(?:ijcie|yjcie|ajcie|ujcie|ejcie|ójcie)\\b",
+        "why": "Pan/Pani or a plural imperative; the app says ty",
+        "bad": ["Proszę, niech Pan zamknie inne aplikacje.", "Zamknijcie inne aplikacje."],
+        "good": ["Zamknij inne aplikacje.", "Panel"]
+      }
+    ],
+    "pt-BR": [
+      {
+        "id": "tu-address",
+        "pattern": "\\b(?:[Tt]u|[Tt]eus?|[Tt]uas?|[Cc]ontigo|[Vv]ós|[Vv]oss[oa]s?)\\b",
+        "why": "tu/teu; Brazilian text says você/seu",
+        "bad": ["O teu histórico", "Tu decides."],
+        "good": ["Seu histórico", "Você decide.", "Tudo certo"]
+      },
+      {
+        "id": "european-portuguese",
+        "pattern": "\\b(?:ecrãs?|telemóve(?:l|is)|utilizador(?:es|a)?|ficheiros?|câmaras?|registos?|contactos?|factos?|secç(?:ão|ões)|equipas?|connosco|definições|[Ee]st(?:á|ou|ás|ão|amos) a \\w+r)\\b",
+        "why": "a European Portuguese word or construction; use the Brazilian one (tela, celular, usuário, arquivo, câmera, registro, ajustes, está fazendo)",
+        "bad": ["A câmara está ligada.", "Abre as definições.", "Está a contar."],
+        "good": ["A câmera está ligada.", "Abra os ajustes.", "Está contando."]
+      }
+    ],
+    "ro": [
+      {
+        "id": "cedilla-letters",
+        "pattern": "[şţŞŢ]",
+        "why": "ş/ţ with a cedilla; Romanian writes ș/ț with a comma below",
+        "bad": ["Ştiai că"],
+        "good": ["Știai că"]
+      },
+      {
+        "id": "formal-or-plural-address",
+        "pattern": "\\b(?:[Dd]umneavoastră|[Dd]vs\\.?|[Vv]ă|[Vv]ostru|[Vv]oastr[ăe]|[Vv]oștri)\\b|(?:^|[.!?:] )[A-ZĂÂÎȘȚ]\\w+(?:ați|eți|iți)\\b",
+        "why": "dumneavoastră, vă or a plural imperative; the app says tu",
+        "bad": ["Închideți celelalte aplicații.", "Istoricul dumneavoastră", "Gata. Puteți exporta.", "Vă rugăm să reîncercați."],
+        "good": ["Închide celelalte aplicații.", "Istoricul tău", "Poți exporta.", "Exerciții pentru toți", "Ține umerii relaxați și coborâți.", "Voi arăta ciudat?"]
+      }
+    ],
+    "sv": [
+      {
+        "id": "not-swedish",
+        "pattern": "[æøÆØ]|\\b(?i:ikke|og|jeg|også|hva|hvad|uke|uge|deg|meg|af)\\b",
+        "why": "a Danish or Norwegian letter or word in Swedish text",
+        "bad": ["Ta en pause og strekk deg", "Øvelse"],
+        "good": ["Ta en paus och sträck på dig", "Övning"]
+      },
+      {
+        "id": "plural-address",
+        "pattern": "\\b[Nn]i\\b",
+        "why": "ni; the app says du",
+        "bad": ["Om ni vill"],
+        "good": ["Om du vill"]
+      }
+    ],
+    "tr": [
+      {
+        "id": "formal-address",
+        "pattern": "\\b[Ss]iz(?:in|e|i|den|inle)?\\b|\\b\\w+[ıiuü]n[ıiuü]z\\b",
+        "why": "siz or a -iniz form; the app says sen",
+        "bad": ["Diğer uygulamaları kapatınız.", "Sizin geçmişiniz"],
+        "good": ["Diğer uygulamaları kapat.", "Senin geçmişin", "Yalnız değilsin"]
+      }
+    ],
+    "zh-Hans": [
+      {
+        "id": "formal-you",
+        "pattern": "您",
+        "why": "您 is the formal “you”; the app says 你",
+        "skipSurfaces": ["legal"],
+        "bad": ["您的数据留在设备上。"],
+        "good": ["你的数据留在设备上。"]
+      },
+      {
+        "id": "traditional-character",
+        "pattern": "[這個來們為與對後開關設說請點選擇機會體驗題電腦網視頻動運數據時間無權續環樣麼裡還進過讓應從並戶檔圖畫顯聲隱歷練習訓錄購買價錢儲備狀態實際]",
+        "why": "a traditional character in Simplified Chinese text",
+        "bad": ["開啟攝影機"],
+        "good": ["打开摄像头"]
+      },
+      {
+        "id": "half-width-punctuation",
+        "pattern": "[一-鿿][!?,;](?!\\d)|[一-鿿]\\s*:(?!\\d|//)",
+        "why": "half-width punctuation after Chinese text; use ！？，；：",
+        "bad": ["不信?", "摄像头: 开"],
+        "good": ["不信？", "摄像头：开", "Mac, Windows"]
+      }
+    ]
+  }
+}
