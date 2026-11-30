@@ -127,7 +127,9 @@ What each tool does: [`tools/README.md`](../tools/README.md).
    never copied into the app: `companion.py conform` fails on a copy
    ([*Staying on Laching's tools*](../tools/README.md#staying-on-lachings-tools)).
 
-6. **The app's own files** the tools read: `l10n.rulesFile` (transcreation rules for this app), the voice config and
+6. **The app's own files** the tools read: `l10n.rulesFile` (transcreation rules for this app), `l10n.styleDir` (a
+   style guide per language, written before the language is translated, and the app's term rules for
+   [`l10n-style.py`](../tools/README.md#l10n-stylepy)), the voice config and
    direction (`voice.config`, `voice.direction`), the sounds recipes (`sounds.recipes`), the store captions, the
    character design folder (`characters.design`).
 

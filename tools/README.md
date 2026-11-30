@@ -12,6 +12,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`bump-apps.sh`](#bump-appssh) | `companion.py bump` in every app checked out next to this Laching checkout. |
 | [`release-gate.py`](#release-gatepy) | The Mac and iOS release gate: a green run on the exact commit, no open skip. |
 | [`l10n.py`](#l10npy) | String Catalog gaps, work files for translators, `.resw`/`.po` exports. |
+| [`l10n-style.py`](#l10n-stylepy) | Each language's form of address, script, punctuation and terms, checked by pattern. |
 | [`phrases.py`](#phrasespy) | Keeps the catalog's `phrase.<id>` keys in step with `phrases.json`. |
 | [`voice.py`, `voice-review.html`](#voicepy-and-voice-reviewhtml) | Records, reviews and publishes the character's voices with ElevenLabs. |
 | [`character.py`](#characterpy) | Compiles the app's skins to the JSON and Swift both cores draw from. |
@@ -328,6 +329,81 @@ was written, and exits 2. `export` ends with the batch's size (`3 distinct strin
 `localization` skill's threshold reads: under ten strings one sub-agent translates every language, from ten one per
 language.
 
+With `l10n.styleDir` set, `export` appends the language's style guide (`<l10n.styleDir>/<lang>.md`) to that language's
+work-file `rules`, after the shared rules and the app's (`l10n.rulesFile`), so a translator has it without being told
+to open a file; a language without a guide gets the shared rules alone and `export`'s line for it says which file to
+write first. An app without the key gets the work files and the listing it always got, byte for byte.
+
+## `l10n-style.py`
+
+The mistakes a translator makes without knowing a language's conventions, caught by pattern across everything the app
+says: the wrong form of address (Sie in German, usted in Spanish, a casual ending in Japanese), another language's
+letters or words (a Danish ø in Swedish, a traditional character in Simplified Chinese, a European Portuguese word in
+Brazilian text), a cedilla ş/ţ in Romanian, half-width punctuation in Japanese and Chinese, a term the app decided
+against, and a string left in the source language.
+
+```sh
+python3 laching/tools/l10n-style.py [--lang ja ko]   # 0 and `l10n-style: ok`, or 1 with one line per finding
+python3 laching/tools/l10n-style.py --self-test      # every rule catches its `bad` examples and passes its `good`
+```
+
+**What it never does: judge meaning.** It finds a known kind of mistake by pattern. A word taken in its other sense, a
+calque, one thing called two names the rules don't list or a sentence that reads badly passes it; those are for the
+second reader the `localization` skill asks for (a stronger model as a native copy editor, for a new language, a full
+export, a store listing or a legal page). A passing check says the known mistakes are absent, not that the translation
+is good. It writes nothing and reads no network.
+
+**The keys**, all under `l10n` and all optional. Without `l10n.styleDir` the check fails with exit 2 (`--self-test`
+then tests the shipped rules alone) and `verify.sh` doesn't run it.
+
+| Key | What |
+|---|---|
+| `styleDir` | The folder with one style guide per language, `<lang>.md` (named as `languages.all` names the language), and optionally the app's `rules.json`. |
+| `textFiles` | More JSON text files with one object per language (film or preview captions), each a surface named as the file without `.json`. `screenshots.store.captions` is read without being listed; its `shot` values name captures and are skipped. |
+| `legalPages` | The legal pages, one HTML file per language: path templates where `{lang}` is the language code and `{lang:lower}` the code in lower case (`site/{lang:lower}/privacy/index.html`). Surface `legal`; the `head`, scripts and styles are no text. |
+
+**What it reads**, each a surface a rule can name in `surfaces` (only there) or `skipSurfaces` (everywhere else): `app`
+and `plist` (the String Catalogs, with every plural and substitution form), `landing` (`<l10n.landing>/<lang>.json`),
+`store` (`<store.dir>/<lang>.md`, without the keyword and search-term fields, which are word lists), `legal`, and one
+per text file. A finding names the language, the surface and the key or line, the rule, the offending piece and why:
+
+```text
+de app:Say something: formal-address: “Sie” in “Bitte schließen Sie andere Apps.”: the formal Sie/Ihr; the app says du
+de landing:hero.title: untranslated: “A friend at your desk” is the en text
+```
+
+**A rule** is a regular expression that must not match (`pattern`), the reason a translator is shown (`why`), examples
+that prove it (`bad` must match, `good` must not), and optionally `unit` (`string`, the default, or `sentence`: each
+sentence without its closing punctuation, for a rule about endings), `surfaces` or `skipSurfaces`, and `allow`:
+patterns that let a unit by when a finding is right as it stands. Text is matched as a reader sees it: without tags,
+entities and format specifiers. `untranslated` flags a string of at least `minWords` words (3) that reads exactly as
+its source text; its `allow` patterns are matched against `surface:key`.
+
+**Whose rules, and how they merge.** The rules about a language itself ship with Laching
+([`l10n-style-rules.json`](l10n-style-rules.json)), written for the informal register of a friendly consumer app; no
+rule there is about a product. The app's `<l10n.styleDir>/rules.json` has the same shape
+(`{"untranslated": {...}, "languages": {"<lang>": [rule, ...]}}`) and is merged over them, language by language:
+
+- A rule whose `id` the shipped rules for that language lack is **added** after them. That is where the app's terms go
+  (`wrong-term`: "the app says Mac, never Rechner"); it needs a `pattern` and a `why`.
+- A rule with a shipped rule's `id` **changes** that rule: its `allow` entries are added to the shipped ones, every
+  other field it gives replaces the shipped one (a new `pattern` brings its own `bad` and `good`), and `"off": true`
+  drops the rule, for an app that addresses its users another way. `{"id": "formal-address", "allow": ["^Sie kommen"]}`
+  is a whole entry.
+- `untranslated.minWords` replaces the shipped number; `untranslated.allow` is added.
+- A language code the shipped rules lack gets its base language's (`es-MX` those of `es`); the app's entries are by
+  the exact code.
+
+A misspelled id is therefore read as a rule of the app's own and refused for having no `pattern`, with the language's
+shipped ids in the message. A language needs a guide, and rules from one side or the other: for a language Laching
+ships none for, the app's `rules.json` gives it an entry, where an empty list says there is nothing to check by
+pattern. Either one missing is a finding. `--self-test` runs every merged rule against its examples, so an app's `allow`
+or a changed pattern can't quietly stop a rule from catching what it is for.
+
+`verify.sh` runs `l10n-style.py --self-test` and then `l10n-style.py` when a file it reads changes (the catalogs, the
+landing i18n files, the store listing, the caption files, the legal pages, the guides and rules, `companion.json`, the
+`laching/` pin), documentation included: the guides and the listing are Markdown.
+
 ## `phrases.py`
 
 Keeps the catalog's `phrase.<id>` (and `.n` for jokes) keys in step with `phrases.json`; `check` also reports a phrase
@@ -441,7 +517,8 @@ Regenerates the app's vectors from its Swift core.
 Runs the checks that apply to changed paths, plus the pin check.
 
 What `verify.sh` runs for a path (`--help` lists them): documentation (`.md`, `.markdown`, `.rst`, `.adoc`) leaves the
-app checks alone, so only the store listing's check and the app's own checks marked `docs` see it, unless `--all`. The app's Swift is
+app checks alone, so only the store listing's check, [`l10n-style.py`](#l10n-stylepy) (with `l10n.styleDir`) and the
+app's own checks marked `docs` see it, unless `--all`. The app's Swift is
 `mac.app`, `mac.tests` and `mac.format`'s folders outside the core package; with `mac.iosScheme`, `xcodebuild test`
 runs the iOS tests too, on `ios-destination.py --own "<name> verify"`. Which of the two a path asks for goes by its
 folder: one under `<mac.dir>/macOS` asks for the macOS tests alone, one under `<mac.dir>/iOS` for the iOS tests alone,
@@ -707,7 +784,9 @@ universal app's iPhone and iPad version), `release-windows`, `review-invariants`
 says when a platform, store or purchase changes, then `laching-landing check`).
 
 They read the app's prose from its `DESIGN.md` (the character's voice, the glossary, the palette) and from
-`.agents/notes/<skill>.md` when present (voices chosen, the team ID, who reviews which language);
+`.agents/notes/<skill>.md` when present (voices chosen, the team ID, who reviews which language), and each
+language's conventions from its style guide (`<l10n.styleDir>/<lang>.md`, which `localization` has written before a
+language is translated);
 `review-invariants` adds the app's `.agents/review-appendix.md` to its checklist. Linking them into an app, and the
 links Claude Code, Copilot and Junie find the skills through: [`docs/getting-started.md`](../docs/getting-started.md),
 step 5.

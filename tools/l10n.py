@@ -28,6 +28,10 @@ those languages only: its keys (`phrase.<id>`, or `.1`, `.2` for a joke's parts)
 language they are out of scope, so `status`, `check` and `export` skip them and `export-windows` / `export-linux` leave
 them out (the source language always keeps them).
 
+**Style guides.** With `l10n.styleDir` set, a language's guide (`<l10n.styleDir>/<lang>.md`: its form of address,
+labels, punctuation and the product's terms) is appended to that language's work-file `rules`, so the translator has it
+without opening a file. `export` says which languages have none yet; `l10n-style.py` checks the result by pattern.
+
 A work file lists only the strings that need a translation in one language:
 
   {
@@ -85,6 +89,8 @@ GLOSSARY_KEYS: list[str] = []
 # (source file, pattern with one group): more glossary terms, read from the app's code (`l10n.glossarySources`).
 GLOSSARY_SOURCES: list[tuple[Path, re.Pattern]] = []
 RULES = ""
+# The folder of per-language style guides (`l10n.styleDir`), each `<lang>.md` (`rules_for`); none without the key.
+STYLE_DIR: Path | None = None
 # Plural categories each language must provide, matching the catalog's existing convention.
 PLURAL_CATEGORIES: dict[str, list[str]] = {}
 DEFAULT_CATEGORIES = ["one", "other"]
@@ -114,7 +120,7 @@ def configure(config: companion.Config | None = None) -> None:
     """Points the module at an app: its catalogs, languages, rules and export folders."""
     global CONFIG, ROOT, MACOS, LANDING_I18N, WORK_DIR, DERIVED, SOURCE, LANGUAGES, WINDOWS_STRINGS, LINUX_PO, ANDROID_STRINGS
     global ANDROID_DIR
-    global GLOSSARY_KEYS, GLOSSARY_SOURCES, RULES, PLURAL_CATEGORIES, SCOPED
+    global GLOSSARY_KEYS, GLOSSARY_SOURCES, RULES, STYLE_DIR, PLURAL_CATEGORIES, SCOPED
     CONFIG = config or companion.load()
     ROOT = CONFIG.root
     MACOS = CONFIG.mac_dir
@@ -142,6 +148,7 @@ def configure(config: companion.Config | None = None) -> None:
     names = CONFIG.get("l10n.keepNames", [])
     keep = f" Keep the names {', '.join(names)} as they are." if names else ""
     RULES = " ".join(part for part in (BASE_RULES, app_rules) if part) + keep
+    STYLE_DIR = CONFIG.path("l10n.styleDir")
     SCOPED = scoped_keys(CONFIG.phrases_file)
 
 
@@ -797,6 +804,18 @@ def glossary(strings: dict, lang: str) -> dict[str, str]:
     return out
 
 
+def style_guide(lang: str) -> str | None:
+    """A language's style guide (`<l10n.styleDir>/<lang>.md`); None when the app has no such folder or no guide yet."""
+    path = STYLE_DIR / f"{lang}.md" if STYLE_DIR else None
+    return path.read_text("utf8").strip() if path and path.is_file() else None
+
+
+def rules_for(lang: str) -> str:
+    """A work file's `rules`: the shared ones, then the language's style guide when it has one."""
+    guide = style_guide(lang)
+    return f"{RULES} Style guide for {lang}, which every string follows: {guide}" if guide else RULES
+
+
 def cmd_export(args) -> int:
     report = collect(args.since)
     langs = args.lang or list(report)
@@ -808,7 +827,7 @@ def cmd_export(args) -> int:
     for lang in langs:
         if lang not in report:
             fail(f"unknown language {lang!r}; known: {', '.join(report)}")
-        work = {"lang": lang, "rules": RULES, "glossary": glossary(catalogs["app"], lang)}
+        work = {"lang": lang, "rules": rules_for(lang), "glossary": glossary(catalogs["app"], lang)}
         for section in CATALOGS:
             work[section] = {key: work_item(key, catalogs[section][key], lang, issues)
                              for key, issues in report[lang][section].items()}
@@ -820,7 +839,10 @@ def cmd_export(args) -> int:
         path = Path(args.out) / f"{lang}.json" if args.out else WORK_DIR / f"{lang}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(work, indent=2, ensure_ascii=False) + "\n", "utf8")
-        written.append(f"{companion.rel(path, ROOT)} ({count})")
+        # A language translated without its guide is how one text ends up in two registers: say so beside the file.
+        unguided = STYLE_DIR is not None and style_guide(lang) is None
+        guide = f": no style guide yet, write {companion.rel(STYLE_DIR / f'{lang}.md', ROOT)} first" if unguided else ""
+        written.append(f"{companion.rel(path, ROOT)} ({count}){guide}")
     if not written:
         print("nothing to translate")
         return 0

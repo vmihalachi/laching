@@ -576,6 +576,34 @@ class GapTests(L10nTestCase):
             l10n.collect()["de"]["app"], {"Hello. This is how I sound.": ["missing"], "phrase.joke.1": ["missing"]}
         )
 
+    def test_export_gives_each_language_its_style_guide(self):
+        """With `l10n.styleDir` a work file's rules end with the language's guide, and a language without one is named;
+        without the key (test_export_and_apply) the rules and the listing are what they always were."""
+        catalog = l10n.load_catalog(l10n.CATALOGS["app"])
+        del catalog["strings"]["Shh"]["localizations"]["it"]
+        l10n.dump_catalog(l10n.CATALOGS["app"], catalog)
+        config = self.root / "companion.json"
+        data = json.loads(config.read_text("utf8"))
+        data["l10n"]["styleDir"] = "macos/scripts/l10n-style"
+        config.write_text(json.dumps(data), "utf8")
+        guides = self.root / "macos" / "scripts" / "l10n-style"
+        guides.mkdir()
+        (guides / "de.md").write_text("# German\n\nSay du, never Sie. Labels are nouns.\n", "utf8")
+        l10n.configure(companion.load())
+        out = self.root / "work"
+        listed = quiet(l10n.cmd_export, self.args(out=str(out)))[1]
+        self.assertEqual(listed.splitlines(), [
+            "work/de.json (3)",
+            "work/it.json (1): no style guide yet, write macos/scripts/l10n-style/it.md first",
+            "3 distinct strings in 2 files",
+        ])
+        rules = json.loads((out / "de.json").read_text("utf8"))["rules"]
+        self.assertEqual(
+            rules,
+            l10n.RULES + " Style guide for de, which every string follows: # German\n\nSay du, never Sie. Labels are nouns.",
+        )
+        self.assertEqual(json.loads((out / "it.json").read_text("utf8"))["rules"], l10n.RULES, "no guide: the shared rules")
+
     def test_export_ends_with_the_batch_size(self):
         """The distinct strings across the files: what the localization skill's threshold counts."""
         catalog = l10n.load_catalog(l10n.CATALOGS["app"])

@@ -167,6 +167,7 @@ class LookupTests(unittest.TestCase):
             self.assertEqual(names["MAC_CORE"], "macos/FixtureCore")
             self.assertEqual(names["WINDOWS_STRINGS"], "windows/Fixture.App/Strings")
             self.assertEqual(names["RE_LANDING"], "^$a", "no landing page: a pattern nothing matches")
+            self.assertEqual(names["RE_STYLE"], "^$a", "no l10n.styleDir: l10n-style.py never runs")
             self.assertRegex("macos/FixtureTests/AppTests.swift", names["RE_SWIFT"])
             self.assertRegex("macos/project.yml", names["RE_SWIFT"])
             self.assertNotRegex("macos/FixtureCore/Sources/A.swift", names["RE_SWIFT"])
@@ -216,6 +217,27 @@ class LookupTests(unittest.TestCase):
             for path in ("macos/FixtureCore/Sources/A.swift", "macos/FixtureCore/Tests/T.swift", "macos/Package.swift"):
                 self.assertNotRegex(path, names["RE_SWIFT"], "the core package is swift test's")
             self.assertEqual(names["RE_PHRASES"], "^$a", "no phrase bank")
+
+    def test_style_patterns(self):
+        # Every file l10n-style.py reads, the guides and rules, the pin: what sends a change to it.
+        with fixture_app() as root:
+            manifest = root / "companion.json"
+            data = json.loads(manifest.read_text("utf8"))
+            data["l10n"].update({
+                "styleDir": "macos/scripts/l10n-style", "textFiles": ["macos/scripts/film-captions.json"],
+                "legalPages": ["site/{lang:lower}/privacy/index.html", "site/terms.{lang}.html"],
+            })
+            data["screenshots"]["store"] = {"captions": "macos/scripts/store-captions.json", "out": "store-listing/shots"}
+            manifest.write_text(json.dumps(data), "utf8")
+            pattern = companion.derived(companion.load())["RE_STYLE"]
+            for path in ("macos/scripts/l10n-style/de.md", "macos/scripts/l10n-style/rules.json",
+                         "macos/Fixture/Resources/Localizable.xcstrings", "store-listing/de.md",
+                         "macos/scripts/film-captions.json", "macos/scripts/store-captions.json",
+                         "site/pt-br/privacy/index.html", "site/terms.pt-BR.html", "companion.json", "laching"):
+                self.assertRegex(path, pattern)
+            for path in ("macos/scripts/l10n-rules.md", "store-listing/shots/de.png", "site/pt-br/index.html",
+                         "site/a/b/privacy/index.html", "macos/scripts/film-captionsXjson", "macos/Fixture/A.swift"):
+                self.assertNotRegex(path, pattern)
 
     def test_character_paths_and_patterns(self):
         with fixture_app() as root:

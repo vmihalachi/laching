@@ -45,6 +45,8 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/hooks/*": ("test_hook",),
     "tools/install-dev.sh": ("test_scripts",),
     "tools/ios-destination.py": ("test_ci_macos", "test_ios_destination"),
+    "tools/l10n-style.py": ("test_l10n_style", "test_scripts"),  # verify.sh runs it
+    "tools/l10n-style-rules.json": ("test_l10n_style",),
     "tools/l10n.py": ("test_l10n",),
     "tools/layoutcheck.py": ("test_screens", "test_scripts"),  # check-layout-ios.py and -android.py
     "tools/phrases.py": ("test_l10n",),

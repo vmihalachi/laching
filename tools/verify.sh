@@ -27,6 +27,9 @@
 #   mac.core sources and Conformance/      laching/tools/conformance.sh (fails if the vectors were stale)
 #   strings (app Swift, .xcstrings, landing i18n, companion.json, the pin)   l10n.py check, the .resw and Android
 #                                          strings exports are current; phrases.py check with a phrase bank
+#   translated text with l10n.styleDir (the catalogs, landing i18n, the store listing, the caption files, the legal
+#   pages, the style guides and rules)     l10n-style.py --self-test, then l10n-style.py (the form of address, script,
+#                                          punctuation and terms of each language, by pattern)
 #   voices, voice config, catalog, phrases.json     voice.py check, the voices pointer is pushed
 #   characters.design, its outputs         character.py --check (the art and character vectors match the drawings)
 #   sounds.recipes, sounds.out/*.wav       synth.py --check (the sounds match their recipes)
@@ -506,6 +509,12 @@ fi
 
 if touched "$RE_STRINGS"; then
   check "l10n.py check" python3 "$TOOLS/l10n.py" check
+fi
+# The translations' style, for an app with style guides (l10n.styleDir): the listing and the guides are Markdown, so
+# every changed path counts. The rules prove themselves on their own examples before they judge the text.
+if touched_any "$RE_STYLE"; then
+  check "l10n-style.py --self-test" python3 "$TOOLS/l10n-style.py" --self-test
+  check "l10n-style.py" python3 "$TOOLS/l10n-style.py"
 fi
 if touched "$RE_PHRASES"; then
   check "phrases.py check" python3 "$TOOLS/phrases.py" check
