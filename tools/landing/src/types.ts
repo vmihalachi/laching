@@ -10,7 +10,7 @@ export interface Language {
   readonly ogLocale: string;
   /** More browser language tags sent here on a first visit (lower-case). */
   readonly aliases?: readonly string[];
-  /** Browser language tags (prefixes) never sent anywhere on a first visit, though their base matches. */
+  /** Browser language tags (prefixes) never sent anywhere on a first visit, though their base matches (in any case). */
   readonly notFor?: readonly string[];
 }
 

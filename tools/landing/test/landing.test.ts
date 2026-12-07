@@ -94,6 +94,16 @@ describe("companionLanding", () => {
       languages[0]!,
       { ...languages[1]!, notFor: ["it-ch"] },
       { code: "pt-BR", path: "/pt-br/", label: "PT", nativeName: "Português", ogLocale: "pt_BR" },
+      {
+        code: "zh-Hans",
+        path: "/zh-hans/",
+        label: "中文",
+        nativeName: "简体中文",
+        ogLocale: "zh_CN",
+        aliases: ["zh"],
+        // As a browser writes the tags: they match in any case, like the codes and the aliases.
+        notFor: ["zh-Hant", "zh-TW"],
+      },
     ];
     const script = langRedirectScript(
       redirectLanguages,
@@ -116,6 +126,9 @@ describe("companionLanding", () => {
     expect(destination(null, "it-IT")).toBe("/it/#faq");
     expect(destination(null, "pt-BR")).toBe("/pt-br/#faq");
     expect(destination(null, "it-CH")).toBeUndefined();
+    expect(destination(null, "zh-CN")).toBe("/zh-hans/#faq");
+    expect(destination(null, "zh-Hant-TW")).toBeUndefined();
+    expect(destination(null, "zh-TW")).toBeUndefined();
     expect(destination(null, "en-US")).toBeUndefined();
     expect(destination("en", "it-IT")).toBeUndefined();
     expect(destination("it", "en-US")).toBe("/it/#faq");

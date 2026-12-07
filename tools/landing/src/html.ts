@@ -78,8 +78,9 @@ export function langRedirectScript(
       [other.code, ...(other.aliases ?? [])].map((tag) => [tag.toLowerCase(), other.path]),
     ),
   );
-  // An empty skip list costs ~20 bytes of inline script and keeps one template.
-  const skip = others.flatMap((other) => other.notFor ?? []);
+  // An empty skip list costs ~20 bytes of inline script and keeps one template. Lower-cased like the codes and the
+  // aliases: the script compares them with the browser's language in lower case.
+  const skip = others.flatMap((other) => (other.notFor ?? []).map((tag) => tag.toLowerCase()));
   return `<script>try { const paths = ${JSON.stringify(paths)}; const skip = ${JSON.stringify(
     skip,
   )}; const saved = localStorage.getItem("lang"); const wanted = (saved || navigator.languages?.[0] || navigator.language || "").toLowerCase(); const base = wanted.split("-")[0]; const path = saved ? paths[wanted] : skip.some((tag) => wanted.startsWith(tag)) ? undefined : paths[wanted] || paths[base] || Object.entries(paths).find(([code]) => code.split("-")[0] === base)?.[1]; if (path) location.replace(path + location.hash); } catch {}</script>`;
