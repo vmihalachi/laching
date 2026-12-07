@@ -735,6 +735,56 @@ public sealed class CompanionAppModelTests
         Assert.Contains(nameof(model.IsSupporter), changed); // the Support row thanks instead of asking
     }
 
+    // Time zone (the Swift model follows the system's zone the same way)
+
+    [Fact]
+    public void AZoneChangeMovesTheStatusTheBackLineAndTheLines()
+    {
+        // 10:00 UTC is morning; in Tokyo it is 19:00, evening.
+        var bank = new PhraseBank([new Phrase("morning", Phrase.Line("morning"), [Tag.Morning]), new Phrase("evening", Phrase.Line("evening"), [Tag.Evening])]);
+        var model = MakeModel(bank, s => s.ShowOnDesktop = true);
+        model.SayNow();
+        Assert.Equal(["morning"], model.Said);
+        model.Shush(ChatterCadence.Shush.Hour);
+        model.HideDesktop(DesktopHide.Hour);
+        Assert.Equal("Shh until 11:00", model.StatusLine);
+        Assert.Equal("Back at 11:00", model.DesktopBackLine);
+
+        var changed = new List<string?>();
+        model.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var tokyo = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo");
+        model.TimeZoneChanged(tokyo);
+        Assert.Same(tokyo, model.TimeZone);
+        Assert.Same(tokyo, model.Coordinator.TimeZone);
+        Assert.Same(tokyo, model.Coordinator.Scheduler.TimeZone);
+        Assert.Equal("Shh until 20:00", model.StatusLine);
+        Assert.Equal("Back at 20:00", model.DesktopBackLine);
+        Assert.Contains(nameof(model.TimeZone), changed);
+        Assert.Contains(nameof(model.StatusLine), changed);
+        Assert.Contains(nameof(model.DesktopBackLine), changed);
+
+        model.Wake();
+        model.SayNow();
+        Assert.Equal("evening", model.Said[^1]);
+    }
+
+    [Fact]
+    public void ALaunchedModelFollowsTheHostsTimeChanges()
+    {
+        var model = MakeModel();
+        Assert.Equal(0, host.TimeObservers);
+        model.Launch(showHome: false);
+        Assert.Equal(1, host.TimeObservers);
+        // The clock moves with no tick: a time change refreshes the status at once, in the system's zone.
+        var before = model.StatusLine;
+        clock.AdvanceMinutes(5);
+        Assert.Equal(before, model.StatusLine);
+        host.TimeChanged();
+        Assert.NotEqual(before, model.StatusLine);
+        Assert.Equal(TimeZoneInfo.Local.Id, model.TimeZone.Id);
+        Assert.Equal(TimeZoneInfo.Local.Id, model.Coordinator.TimeZone.Id);
+    }
+
     [Fact]
     public async Task ClosingSupportAcknowledgesATip()
     {

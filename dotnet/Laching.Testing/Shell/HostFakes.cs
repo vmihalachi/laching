@@ -138,6 +138,8 @@ public sealed class FakeDesktopCompanion : IDesktopCompanion
 public sealed class FakeHost<TWindow>(ManualTimers timers) : ICompanionHost<TWindow>
     where TWindow : notnull
 {
+    private readonly List<Action> timeObservers = [];
+
     public FakeWindowHost<TWindow> WindowHost { get; } = new();
 
     public ManualTimers ManualTimers { get; } = timers;
@@ -168,4 +170,25 @@ public sealed class FakeHost<TWindow>(ManualTimers timers) : ICompanionHost<TWin
     public void OpenNotificationSettings() { }
 
     public void Quit() => Quits++;
+
+    /// <summary>How many observers <see cref="ObserveTimeChanges"/> holds (none until the model launches).</summary>
+    public int TimeObservers => timeObservers.Count;
+
+    public IDisposable? ObserveTimeChanges(Action changed)
+    {
+        timeObservers.Add(changed);
+        return new Unsubscriber(() => timeObservers.Remove(changed));
+    }
+
+    /// <summary>The system's clock or time zone changed: tells every observer, as Windows' <c>TimeChanged</c> would.</summary>
+    public void TimeChanged()
+    {
+        foreach (var observer in timeObservers.ToArray())
+            observer();
+    }
+
+    private sealed class Unsubscriber(Action remove) : IDisposable
+    {
+        public void Dispose() => remove();
+    }
 }

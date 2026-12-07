@@ -133,4 +133,12 @@ public interface ICompanionHost<TWindow>
     void OpenNotificationSettings();
 
     void Quit();
+
+    /// <summary>
+    /// Calls <paramref name="changed"/> on the UI thread whenever the system's time zone or clock changes, until the
+    /// returned handle is disposed or the host quits. The model subscribes once at launch and answers with
+    /// <c>TimeZoneChanged</c>. Null (the default) when the platform has no such notice: the zone then stays the one
+    /// the model was made with unless the app calls <c>TimeZoneChanged</c> itself.
+    /// </summary>
+    IDisposable? ObserveTimeChanges(Action changed) => null;
 }

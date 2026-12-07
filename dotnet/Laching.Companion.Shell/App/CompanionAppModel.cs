@@ -68,6 +68,7 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     private readonly IClock clock;
     private readonly DesktopPresence presence = new();
     private IDisposable? tickTimer;
+    private IDisposable? timeChanges;
     private IDisposable? settingsDebounce;
     private IDisposable? bubbleTimer;
     private IDisposable? undoTimer;
@@ -88,7 +89,10 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     private BubbleCountdown? desktopCountdown;
     private DateTimeOffset? desktopHiddenUntil;
 
-    /// <param name="timeZone">The user's time zone: the day the scheduler counts and the times the status shows.</param>
+    /// <param name="timeZone">
+    /// The user's time zone: the day the scheduler counts, the hour the lines are picked for and the times the status
+    /// shows. Once launched, the model follows the system's changes to it (<see cref="TimeZoneChanged"/>).
+    /// </param>
     /// <param name="seed">The coordinator's seed (tests pass one; null picks one at random).</param>
     protected CompanionAppModel(
         TSettings settings,
@@ -160,7 +164,8 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
 
     public CompanionAppConfiguration Configuration { get; }
 
-    public TimeZoneInfo TimeZone { get; }
+    /// <summary>The zone the model and its coordinator read hours and days in; <see cref="TimeZoneChanged"/> moves it.</summary>
+    public TimeZoneInfo TimeZone { get; private set; }
 
     /// <summary>The recorded voices in the app's language.</summary>
     public VoiceLibrary Voices { get; }
@@ -306,6 +311,7 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         RefreshNotificationPermission();
         _ = Purchases.StartAsync();
         tickTimer = host.Timers.Every(20, Tick);
+        timeChanges = host.ObserveTimeChanges(() => TimeZoneChanged());
         RefreshStatus();
         if (!Settings.HasCompletedOnboarding)
             Windows.Show(Roles.Onboarding);
@@ -652,6 +658,27 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     }
 
     // Status
+
+    /// <summary>
+    /// The system's time zone or clock changed: moves <see cref="TimeZone"/> and the coordinator's zone (the scheduler's
+    /// day, the dayparts, the weekday lines) to <paramref name="zone"/>, or to the system's zone read afresh when it is
+    /// null, and redraws the status, the desktop and the "back at" line. A launched model calls it itself when the host
+    /// reports a change (<see cref="ICompanionHost{TWindow}.ObserveTimeChanges"/>); call it on the UI thread.
+    /// </summary>
+    public void TimeZoneChanged(TimeZoneInfo? zone = null)
+    {
+        if (zone is null)
+        {
+            // TimeZoneInfo.Local is cached for the life of the process.
+            TimeZoneInfo.ClearCachedData();
+            zone = TimeZoneInfo.Local;
+        }
+        TimeZone = zone;
+        Coordinator.TimeZone = zone;
+        OnPropertyChanged(nameof(TimeZone));
+        OnPropertyChanged(nameof(DesktopBackLine));
+        RefreshStatus();
+    }
 
     public void RefreshStatus(Snapshot? snapshot = null)
     {
