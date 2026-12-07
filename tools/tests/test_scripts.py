@@ -1314,8 +1314,14 @@ fi
             self.assertIn("dotnet test", ran(path), path)
 
         self.assertEqual(ran("kotlin/android/src/A.kt"), {"gradle :android:testDebugUnitTest"})
-        for path in ("kotlin/core/src/A.kt", "kotlin/testing/src/A.kt", "kotlin/build.gradle.kts"):
+        for path in ("kotlin/core/src/A.kt", "kotlin/testing/src/A.kt", "kotlin/build.gradle.kts",
+                     "kotlin/android/build.gradle.kts"):  # Gradle configures every project, :android's script too
             self.assertEqual(ran(path), {"gradle :core:test", "gradle :android:testDebugUnitTest"}, path)
+
+        # A long list with the match first: a grep that quit at it would kill the one before it (SIGPIPE, pipefail).
+        many = [f"untouched/{'x' * 80}{i}.txt" for i in range(1500)]
+        self.assertIn("dotnet test", ran("dotnet/Laching.Core/A.cs", *many))
+        self.assertIn("swift test", ran("Sources/LachingCore/A.swift", *many))
 
 
 class FontsPlanTests(unittest.TestCase):
