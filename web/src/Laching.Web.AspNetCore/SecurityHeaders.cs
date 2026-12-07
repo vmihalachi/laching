@@ -14,46 +14,81 @@ public static class SecurityHeaders
 {
     private static readonly object NonceKey = new();
 
+    private static readonly (string Name, string Value)[] FixedHeaders =
+    [
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Referrer-Policy", "strict-origin-when-cross-origin"),
+        ("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()"),
+    ];
+
     /// <summary>
-    /// Adds the headers to every response. <paramref name="contentSecurityPolicy"/> receives the per-request nonce
-    /// that inline and framework scripts must carry; read it in components with <see cref="GetCspNonce"/>. With
-    /// <paramref name="reportOnly"/> the policy goes in <c>Content-Security-Policy-Report-Only</c>.
+    /// Adds the headers to every response of the middleware after it, so call it early.
+    /// <paramref name="contentSecurityPolicy"/> receives the per-request nonce that inline and framework scripts must
+    /// carry; read it in components with <see cref="GetCspNonce"/>. With <paramref name="reportOnly"/> the policy
+    /// goes in <c>Content-Security-Policy-Report-Only</c>. An exception handler that clears the response gets the headers
+    /// back, with the same nonce; in Development it gets them without the policy, which would block the developer
+    /// exception page's own script and style. A header that an endpoint removes or replaces stays as the endpoint
+    /// left it.
     /// </summary>
     public static WebApplication UseSecurityHeaders(this WebApplication app, Func<string, string> contentSecurityPolicy, bool reportOnly = false)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(contentSecurityPolicy);
 
-        var sendHsts = !app.Environment.IsDevelopment();
+        var development = app.Environment.IsDevelopment();
 
         app.Use((context, next) =>
         {
-            var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
-            context.Items[NonceKey] = nonce;
-
-            var headers = context.Response.Headers;
-            if (sendHsts && context.Request.IsHttps)
+            // An exception handler that runs the pipeline again comes through here twice: the error page must read
+            // the nonce its policy carries, so the first one is kept.
+            if (context.Items[NonceKey] is not string nonce)
             {
-                headers.StrictTransportSecurity = "max-age=31536000";
+                nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+                context.Items[NonceKey] = nonce;
             }
 
-            headers.XContentTypeOptions = "nosniff";
-            headers.XFrameOptions = "DENY";
-            headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-            headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=(), payment=(), usb=()";
-            if (reportOnly)
+            var policy = contentSecurityPolicy(nonce);
+            var hsts = !development && context.Request.IsHttps;
+            Set(context.Response.Headers, hsts, policy, reportOnly);
+
+            // Exception handlers call Response.Clear(), which drops the headers and keeps this callback. None of
+            // the headers left means the response was cleared; one missing means an endpoint removed it.
+            context.Response.OnStarting(() =>
             {
-                headers.ContentSecurityPolicyReportOnly = contentSecurityPolicy(nonce);
-            }
-            else
-            {
-                headers.ContentSecurityPolicy = contentSecurityPolicy(nonce);
-            }
+                var headers = context.Response.Headers;
+                if (FixedHeaders.All(header => !headers.ContainsKey(header.Name))
+                    && !headers.ContainsKey("Content-Security-Policy")
+                    && !headers.ContainsKey("Content-Security-Policy-Report-Only"))
+                {
+                    Set(headers, hsts, development ? null : policy, reportOnly);
+                }
+
+                return Task.CompletedTask;
+            });
 
             return next(context);
         });
 
         return app;
+    }
+
+    private static void Set(IHeaderDictionary headers, bool hsts, string? policy, bool reportOnly)
+    {
+        if (hsts)
+        {
+            headers.StrictTransportSecurity = "max-age=31536000";
+        }
+
+        foreach (var (name, value) in FixedHeaders)
+        {
+            headers[name] = value;
+        }
+
+        if (policy is not null)
+        {
+            headers[reportOnly ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy"] = policy;
+        }
     }
 
     /// <summary>
