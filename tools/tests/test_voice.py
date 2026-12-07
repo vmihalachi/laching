@@ -81,6 +81,22 @@ class VoiceTests(FixtureAppTestCase):
         self.assertNotIn("ciao", voice.clip_keys(config, "de"), "the Italian-only line isn't recorded in German")
         self.assertIn("ciao", voice.clip_keys(config), "but it's a known clip, never an orphan")
 
+    def test_a_key_translated_elsewhere_is_still_its_own_text_in_the_source_language(self):
+        # The fixture's "Hello. This is how I sound." has an Italian unit and none for the source language.
+        config = voice.load_config()
+        source = voice.APP.source_language
+        self.assertEqual(voice.catalog_texts(source, voice.clip_keys(config, source))["ui-test-voice"],
+                         "Hello. This is how I sound.")
+        config["languages"][source] = config["languages"]["it"]
+        self.assertEqual(voice.pending(source, "clown", config, voice.load_manifest())["ui-test-voice"], "missing",
+                         "a line to render, not one waiting for a translation")
+        rows = voice.review_data("it", ["clown"], voice.WORK / "review" / "it.html", False, voice.load_config(),
+                                 voice.load_manifest())["rows"]
+        self.assertEqual({row["id"]: row["en"] for row in rows}["ui-test-voice"], "Hello. This is how I sound.")
+        self.assertEqual(voice.catalog_texts("it", voice.clip_keys(config, "it")), TEXTS, "a translation still wins")
+        self.assertNotIn("ui-test-voice", voice.catalog_texts("de", voice.clip_keys(config, "de")),
+                         "and another language without one has no text")
+
     def test_pending_marks_missing_stale_and_voiced(self):
         self.add_clip("hello")
         self.add_clip("joke.1", "Perché il clown?")  # recorded from older text

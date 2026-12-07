@@ -278,7 +278,8 @@ def clip_phrases() -> dict[str, tuple[dict, int, int]]:
 
 
 def catalog_texts(lang: str, keys: dict[str, str]) -> dict[str, str]:
-    """The exact text the app shows for each clip id in `lang` (only ids that have a translation)."""
+    """The exact text the app shows for each clip id in `lang` (only ids that have a translation; in the source
+    language a key with no unit of its own is its text, whatever other languages translate it into)."""
     data = json.loads(CATALOG.read_text("utf8"))
     source = data.get("sourceLanguage", "en")
     out = {}
@@ -289,8 +290,8 @@ def catalog_texts(lang: str, keys: dict[str, str]) -> dict[str, str]:
         unit = entry.get("localizations", {}).get(lang, {}).get("stringUnit")
         if unit and unit.get("value"):
             out[clip] = unit["value"]
-        elif lang == source and not entry.get("localizations"):
-            out[clip] = key  # an extracted English string with no explicit localization: the key is the text
+        elif lang == source and not entry.get("localizations", {}).get(lang):
+            out[clip] = key  # an extracted source string with no localization of its own: the key is the text
     return out
 
 
