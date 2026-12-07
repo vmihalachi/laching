@@ -170,6 +170,34 @@ class PreToolUse(HookTestCase):
         self.assertTrue(self.blocked("Write", file_path=str(self.root / "voices/Voice/it/clown/hello.m4a")))
         self.assertFalse(self.blocked("Write", file_path=str(self.root / "voices/Voice/it/../notes.txt")))
 
+    def test_a_broader_link_below_a_named_folder_hides_no_guard(self):
+        """A link out of the root that leads somewhere broader (macos/rootfs to /) never names a voice file by itself:
+        the deepest link a file lies under names it."""
+        outside = Path(self.tmp) / "voices-repo"
+        outside.mkdir()
+        (outside / "manifest.json").write_text("{}", "utf8")
+        (self.root / "voices").mkdir()
+        try:
+            (self.root / "voices" / "Voice").symlink_to(outside, target_is_directory=True)
+            (self.root / "macos" / "rootfs").symlink_to(Path(outside.anchor), target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        for path in (self.root / "voices" / "Voice" / "manifest.json", outside / "manifest.json"):
+            self.assertTrue(self.blocked("Edit", file_path=str(path)), path)
+
+    def test_a_link_named_like_a_guarded_file(self):
+        """A link named like a guarded file is guarded by that name, wherever it leads."""
+        outside = Path(self.tmp) / "ext"
+        outside.mkdir()
+        (outside / "real.txt").write_text("", "utf8")
+        try:
+            (outside / "Localizable.xcstrings").symlink_to(outside / "real.txt")
+            (self.root / "macos" / "ext").symlink_to(outside, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        self.assertTrue(self.blocked("Edit", file_path=str(self.root / "macos/ext/Localizable.xcstrings")))
+        self.assertFalse(self.blocked("Edit", file_path=str(self.root / "macos/ext/real.txt")))
+
     def test_bash(self):
         xcstrings = "macos/Fixture/Resources/Localizable.xcstrings"
         self.assertTrue(self.blocked("Bash", command=f"cat {xcstrings}"))
@@ -396,6 +424,25 @@ class BaselineGuards(HookTestCase):
     def edit(self, path):
         """Why an edit of `path` is refused, None when it isn't."""
         return self.hook.guarded(self.root / path, for_edit=True)
+
+    def test_a_symlink_loop_below_a_named_folder_keeps_the_guards(self):
+        """Before Python 3.13 resolving a symlink loop raises RuntimeError: a loop right inside a named folder must not
+        make setup fail, which would fail the hook open on every call."""
+        try:
+            (self.root / "macos" / "loop").symlink_to(self.root / "macos" / "loop")
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        resolve = Path.resolve
+
+        def old_resolve(path, strict=False):
+            if path.name == "loop":
+                raise RuntimeError(f"Symlink loop from {str(path)!r}")
+            return resolve(path, strict)
+
+        with mock.patch.object(Path, "resolve", old_resolve):
+            self.app()
+            self.assertIsNotNone(self.edit("macos/Fixture/Resources/Localizable.xcstrings"))
+            self.assertIsNone(self.edit("macos/loop"))
 
     def read(self, path):
         return self.hook.guarded(self.root / path, for_edit=False)

@@ -144,7 +144,7 @@ def link_below():
         for entry in entries:
             try:
                 target = Path(entry.path).resolve() if entry.is_symlink() else None
-            except OSError:
+            except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
                 continue
             if target is not None and not target.is_relative_to(ROOT):
                 LINKS.setdefault(target, (folder / entry.name).relative_to(ROOT).as_posix())
@@ -304,7 +304,7 @@ def in_root(path):
     resolved = Path(path).resolve()
     if resolved.is_relative_to(root):
         return resolved.relative_to(root).as_posix()
-    for target, name in LINKS.items():
+    for target, name in sorted(LINKS.items(), key=lambda link: len(link[0].parts), reverse=True):  # deepest first
         if resolved.is_relative_to(target):
             return (Path(name) / resolved.relative_to(target)).as_posix()
     # The deepest folder on the given path that resolves in the root holds the link out (voices/Voice/it).
@@ -324,16 +324,20 @@ def rel(path):
     checkout as given."""
     try:
         name = in_root(path)
-    except OSError:
+    except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
         name = None
     return name if name is not None else companion.rel(path, ROOT)
 
 
 def guarded(path, for_edit):
-    path = rel(path)
-    for pattern, why, reads, edits in GUARDED:
-        if re.search(pattern, path) and (edits if for_edit else reads):
-            return f"{path}: {why}"
+    """The reason `path` is guarded, by its name in the root or by the name it was given (a link named like a guarded
+    file that leads to one named otherwise)."""
+    given = Path(os.path.normpath(Path(path).absolute()))  # as written, no link followed
+    given = given.relative_to(ROOT.absolute()).as_posix() if given.is_relative_to(ROOT.absolute()) else str(path)
+    for name in dict.fromkeys((rel(path), given.replace("\\", "/"))):
+        for pattern, why, reads, edits in GUARDED:
+            if re.search(pattern, name) and (edits if for_edit else reads):
+                return f"{name}: {why}"
     return None
 
 
