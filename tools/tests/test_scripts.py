@@ -1273,6 +1273,74 @@ fi
             self.assertIn(reader, calls, output)
             self.assertGreater(calls.index(reader), end, f"{reader} started before the vectors check ended: {calls}")
 
+    def test_a_slow_check_runs_for_its_inputs_and_not_for_paths_its_build_never_reads(self):
+        """swift test and the vectors don't read .swift-format; the slnf's four test projects don't build Fixture.App or
+        the Windows projects (Laching.Core.Tests links two files from Laching.Windows/, which still count); :core and
+        :testing don't depend on :android. The lints still run for those paths. Every fake appends to one log."""
+        temp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, temp)
+        repo, fakes, jdk, log = temp / "repo", temp / "bin", temp / "jdk", temp / "calls.log"
+        for path in ("scripts/verify.sh", "tools/verify-lib.sh", "Sources/LachingCore/Laching.swift",
+                     "kotlin/gradle.properties", "README.md", "site/index.html", "dotnet/Directory.Build.props",
+                     "web/Directory.Build.props"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(TOOLS.parent / path, repo / path)
+
+        def script(path: Path, body: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\n" + body, "utf8")
+            path.chmod(0o755)
+
+        script(repo / "scripts" / "conformance.sh", 'echo "vectors" >>"$LOG"\n')
+        script(repo / "kotlin" / "gradlew", 'echo "gradle $1" >>"$LOG"\n')
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repo")
+        script(fakes / "uname", "echo Darwin\n")
+        script(fakes / "xcrun", 'echo "swift-format" >>"$LOG"\n')
+        script(fakes / "swift", 'echo "swift test" >>"$LOG"\n')
+        script(fakes / "dotnet", 'case " $* " in *" test "*) echo "dotnet test" ;; *) echo "dotnet format" ;; esac >>"$LOG"\n')
+        script(jdk / "bin" / "java", """echo 'openjdk version "17.0.1"' >&2\n""")
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "LACHING_VERIFY_"))}
+        env.update(PATH=os.pathsep.join([str(fakes), env["PATH"]]), LOG=str(log), JAVA_HOME=str(jdk),
+                   ANDROID_HOME=str(temp))
+
+        def ran(*changed: str) -> set:
+            log.unlink(missing_ok=True)
+            for path in changed:
+                (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                (repo / path).write_text("\n", "utf8")
+            # The run's status isn't asserted: an untracked vector fails the vectors check, as it should.
+            subprocess.run(["bash", "scripts/verify.sh"], cwd=repo, env=env, capture_output=True, encoding="utf8")
+            for path in changed:
+                (repo / path).unlink()
+            return set(log.read_text("utf8").splitlines()) if log.exists() else set()
+
+        swift = {"swift-format", "vectors", "swift test"}
+        self.assertEqual(ran(".swift-format"), {"swift-format"})
+        for path in ("Sources/LachingCore/A.swift", "Tests/LachingCoreTests/A.swift", "Package.swift"):
+            self.assertEqual(ran(path), swift, path)
+        self.assertEqual(ran("conformance/a.json"), {"vectors", "swift test", "dotnet format", "dotnet test",
+                                                     "gradle :core:test"})
+
+        for path in ("dotnet/Fixture.App/A.cs", "dotnet/Laching.Windows.Companion/A.cs",
+                     "dotnet/Laching.Windows.Companion.Tests/A.cs", "dotnet/Laching.Windows.Tests/A.cs"):
+            self.assertEqual(ran(path), {"dotnet format"}, path)
+        for path in ("dotnet/Laching.Windows/Shell/WindowLifetime.cs", "dotnet/Laching.Core/A.cs",
+                     "dotnet/Laching.Companion.Shell.Tests/A.cs", "dotnet/Laching.Tests.slnf", "dotnet/.editorconfig",
+                     "Tests/LachingCompanionTests/Resources/a.json"):
+            self.assertIn("dotnet test", ran(path), path)
+
+        self.assertEqual(ran("kotlin/android/src/A.kt"), {"gradle :android:testDebugUnitTest"})
+        for path in ("kotlin/core/src/A.kt", "kotlin/testing/src/A.kt", "kotlin/build.gradle.kts",
+                     "kotlin/android/build.gradle.kts"):  # Gradle configures every project, :android's script too
+            self.assertEqual(ran(path), {"gradle :core:test", "gradle :android:testDebugUnitTest"}, path)
+
+        # A long list with the match first: a grep that quit at it would kill the one before it (SIGPIPE, pipefail).
+        many = [f"untouched/{'x' * 80}{i}.txt" for i in range(1500)]
+        self.assertIn("dotnet test", ran("dotnet/Laching.Core/A.cs", *many))
+        self.assertIn("swift test", ran("Sources/LachingCore/A.swift", *many))
+
 
 class FontsPlanTests(unittest.TestCase):
     def test_the_plan_comes_from_companion_json(self):

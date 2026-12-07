@@ -10,11 +10,17 @@
 #                                        # LACHING_VERIFY_SERIAL=1): to debug a check that fails beside another
 #
 # Path → checks:
-#   Package.swift, Sources/, Tests/     swift-format lint, swift build + test (macOS), vectors current
-#   dotnet/**, conformance/**           dotnet format whitespace, dotnet build + test
+#   Package.swift, Sources/, Tests/,    swift-format lint
+#   .swift-format
+#   Package.swift, Sources/, Tests/,    swift build + test (macOS), vectors current
+#   conformance/**
+#   dotnet/**, conformance/**           dotnet format whitespace
+#   dotnet/** but Fixture.App/ and the  dotnet build + test
+#   Windows projects (Laching.Windows/
+#   counts), conformance/**
 #   kotlin/**                           ktlint (the version kotlin.yml pins)
-#   kotlin/**, conformance/**           ./gradlew :core:test :testing:test on a JDK 17 (JAVA_HOME, else Homebrew's
-#                                       openjdk@17, else the java on PATH)
+#   kotlin/** but android/src/,         ./gradlew :core:test :testing:test on a JDK 17 (JAVA_HOME, else Homebrew's
+#   conformance/**                      openjdk@17, else the java on PATH)
 #   kotlin/**                           ./gradlew :android:testDebugUnitTest on that JDK, with the Android SDK
 #                                       (ANDROID_HOME or ANDROID_SDK_ROOT, or sdk.dir in kotlin/local.properties)
 #   tools/**, Tests/Fixtures/**,        the tools' Python tests (with --fast, the ones that cover the changed paths:
@@ -59,11 +65,20 @@ done
 . tools/verify-lib.sh
 base="" paths=()
 discover_changes "$root"
-touched() { [ "$all" = 1 ] || printf '%s\n' "$changed" | grep -Eq "$1"; }
+# The last grep reads its whole input (no -q): one that quits at the first match makes the writer before it die of
+# SIGPIPE, and pipefail turns that into "not touched" once the list outgrows the pipe.
+touched() { [ "$all" = 1 ] || printf '%s\n' "$changed" | grep -E "$1" >/dev/null; }
+# touched_but <pattern> <excluded>: a changed path matches the pattern and not the excluded one.
+touched_but() { [ "$all" = 1 ] || printf '%s\n' "$changed" | grep -Ev "$2" | grep -E "$1" >/dev/null; }
 darwin=0; [ "$(uname)" = Darwin ] && darwin=1
 swift='^Package\.swift$|^Sources/|^Tests/|^\.swift-format$'
+swift_build='^Package\.swift$|^Sources/|^Tests/'  # what swift build + test and the vectors read: not .swift-format
 dotnet='^dotnet/|^conformance/|^Tests/LachingCompanionTests/Resources/|^Tests/LachingShellTests/Resources/'
+# What Laching.Tests.slnf's four test projects never build: the fixture app and the Windows-only projects. Not
+# Laching.Windows/ itself: Laching.Core.Tests compiles two of its files.
+dotnet_windows='^dotnet/(Fixture\.App|Laching\.Windows\.(Companion(\.Tests)?|Tests))/'
 kotlin='^kotlin/'
+kotlin_android='^kotlin/android/src/'  # :core and :testing don't depend on :android (its build script still configures)
 # release.sh, verify.sh and release.yml are what test_release runs (verify.sh test_scripts too), and the packages'
 # READMEs, the version files, the build files and every project under dotnet/ and web/src/ (the tests' too) what it
 # reads (or copies); fixture-art.sh is what the fixture art check runs. Every workflow is what test_windows reads (no
@@ -216,7 +231,7 @@ fi
 # kit's (its npm ci first in a fresh worktree) and web/'s don't read them either, but can outlast it: they run after,
 # beside swift test, instead of holding it back.
 vectors=0
-[ "$fast" = 1 ] || [ "$darwin" = 0 ] || ! touched "$swift|^conformance/" || vectors=1
+[ "$fast" = 1 ] || [ "$darwin" = 0 ] || ! touched "$swift_build|^conformance/" || vectors=1
 queue_tools() {
   if touched "$tools"; then
     if has python3; then
@@ -257,18 +272,18 @@ if [ "$fast" = 0 ]; then
     queue_landing
   fi
   queue_web
-  if touched "$swift|^conformance/"; then
+  if touched "$swift_build|^conformance/"; then
     if [ "$darwin" = 1 ]; then queue swift "swift build + test" swift test
     else skip "swift test: needs macOS (push and run swift.yml)"; fi
   fi
-  if touched "$dotnet"; then
+  if touched_but "$dotnet" "$dotnet_windows"; then
     if has dotnet; then
       # One restore and build for the four, their test runs side by side: about 7 s instead of about 16 s.
       queue dotnet "dotnet build + test (Core, Companion, Companion.Shell, Testing)" \
         dotnet test dotnet/Laching.Tests.slnf -v q --nologo
     else skip "dotnet test: needs the .NET SDK"; fi
   fi
-  if touched "$kotlin|^conformance/"; then
+  if touched_but "$kotlin|^conformance/" "$kotlin_android"; then
     if jdk="$(jdk17)"; then queue gradle "gradlew :core:test :testing:test" kotlin_tests "$jdk"
     else skip "gradlew :core:test :testing:test: needs a JDK 17 (JAVA_HOME, or brew install openjdk@17)"; fi
   fi
