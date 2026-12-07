@@ -202,10 +202,14 @@ final class CompanionCoordinatorTests: XCTestCase {
         let italian = makeCoordinator(start: ConformanceSupport.monday(10), language: "it") { $0.channels = .quiet }
         let saidInItalian = Set(run(italian, minutes: 600).map(\.1.phrase.id))
         XCTAssertFalse(saidInItalian.isDisjoint(with: ["it-only", "joke-it"]))
-        italian.language = "en"
-        for _ in 0..<20 {
-            XCTAssertNotEqual(italian.poke(snapshot: .calm)?.phrase.id, "joke-it")
-        }
+
+        // The same companion, its language changed before the first tick. Ambient chatter, not a poke: a poke only
+        // draws the button-press lines, which are in every language.
+        let switched = makeCoordinator(start: ConformanceSupport.monday(10), language: "it") { $0.channels = .quiet }
+        switched.language = "en"
+        let saidAfterTheChange = Set(run(switched, minutes: 600).map(\.1.phrase.id))
+        XCTAssertFalse(saidAfterTheChange.isEmpty)
+        XCTAssertTrue(saidAfterTheChange.isDisjoint(with: ["it-only", "joke-it"]))
     }
 
     func testTheSkinScopesThePicks() async {

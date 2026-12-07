@@ -250,9 +250,14 @@ public sealed class CompanionCoordinatorTests
 
         var italian = Make(Monday(10), language: "it", configure: s => s.Channels = Channels.Quiet);
         Assert.NotEmpty(Run(italian, 600).Select(d => d.Delivery.Phrase.Id).Intersect(italianOnly));
-        italian.Language = "en";
-        for (var i = 0; i < 20; i++)
-            Assert.NotEqual("joke-it", italian.Poke(Snapshot.Calm)?.Phrase.Id);
+
+        // The same companion, its language changed before the first tick. Ambient chatter, not a poke: a poke only
+        // draws the button-press lines, which are in every language.
+        var switched = Make(Monday(10), language: "it", configure: s => s.Channels = Channels.Quiet);
+        switched.Language = "en";
+        var saidAfterTheChange = Run(switched, 600).Select(d => d.Delivery.Phrase.Id).ToHashSet();
+        Assert.NotEmpty(saidAfterTheChange);
+        Assert.Empty(saidAfterTheChange.Intersect(italianOnly));
     }
 
     [Fact]
