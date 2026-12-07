@@ -144,7 +144,9 @@ jobs:
       # The launch check, the same step as windows-release.yml's: ci-package.ps1 builds the package, checks it native
       # and within windows.release.maxMB, and installs it fresh and starts it where this runner can run it (GitHub's x64
       # runner checks ARM64 only; the self-hosted one installs next to the Store copy there), turning on Developer Mode
-      # first on GitHub's runner.
+      # first on GitHub's runner. With screenshot-run package it also runs every window from the package on x64, each
+      # language once (store-release.ps1, smoke-package.ps1 -Screenshots); a language whose run stopped early gets one
+      # more launch from smoke-package.ps1, as the next step's screenshots.ps1 gives one, said and kept the same way.
       - name: Build and check the ${{ matrix.platform }} package
         shell: powershell
         run: |
