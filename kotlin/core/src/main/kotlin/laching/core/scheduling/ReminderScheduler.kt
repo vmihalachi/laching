@@ -223,9 +223,35 @@ public class ReminderScheduler(
      * Up to [limit] reminder dates in `(from, until]`, as [tick] would fire them with no idle and no busy input:
      * the next one as it stands (or one interval from [from] when none is set or it has passed), then one interval
      * after each, skipping ahead over quiet hours, inactive hours and days, and a [pausedUntil] that ends in the
-     * range. The scheduler is left as it was, except that a jittered config draws the intervals from its random
-     * source. An app that doesn't run between reminders (a phone) schedules them ahead from this, and reports what
-     * the system delivered with [reminderDelivered].
+     * range. The scheduler's dates and flags are left as they were. A jittered config draws the intervals from a
+     * [RandomSource.copy] of the random source, as Swift draws from a copy, so what happens to the source depends on
+     * its copy:
+     * - one whose copy starts at its place (`SplitMix64`, `ScriptedRandom`) is left where it was, so planning twice
+     *   gives the same dates;
+     * - one whose copy is the source itself ([SystemRandom], the default; `CountingRandom`; a lambda) is drawn from:
+     *   a second plan gives other dates, and the intervals [tick] draws later are not the ones the plan drew.
+     *
+     * With the first kind, [tick] is guaranteed to fire exactly the planned dates when it runs at [from] and then
+     * every second through the range, with no idle and no busy input and nothing else called or set on the scheduler
+     * meanwhile, and all of these hold (it then draws each interval at the instant the plan did):
+     * - The range holds no more than [limit] dates. The plan stops at [limit] and [tick] does not, so past it [tick]
+     *   fires the planned dates and then more.
+     * - [from], [nextFireDate], [pausedUntil] and [SchedulerConfig.intervalSeconds] are whole seconds. A non-whole
+     *   interval, or a [nextFireDate] between seconds (from [restore], [snoozeFor] or a non-whole
+     *   [SchedulerConfig.afterCallFallbackSeconds]), is fired at the next whole second and the next interval drawn
+     *   from there, so the fired dates fall behind the planned ones.
+     * - [nextFireDate] is null or after [from], and no reminder is held ([isHolding]). One at or before [from] is
+     *   fired by the first call, a reminder at [from] that the plan leaves out.
+     *
+     * A [pausedUntil] needs no condition: [tick] ends it at its first call at or after it (at [from] for one at or
+     * before [from]) and draws an interval there, dropped outside the active hours, and the plan draws the same.
+     *
+     * Run less often, say only at the planned dates, it draws at other instants and drifts from the plan: a fire date
+     * set before quiet or inactive hours is still pending after them, so the next call fires it and draws the next
+     * interval from there, and a null [nextFireDate] is set by the first call instead of firing.
+     *
+     * An app that doesn't run between reminders (a phone) schedules them ahead from this, and reports what the system
+     * delivered with [reminderDelivered].
      */
     public fun upcomingReminders(
         from: Instant,
@@ -237,11 +263,12 @@ public class ReminderScheduler(
         ) {
             return emptyList()
         }
+        val rng = random.copy()
         var cursor = from
         var paused = pausedUntil
         var fire: Instant? = null
         if (paused == null && isWithinActiveHours(from)) {
-            fire = nextFireDate?.takeIf { it > from } ?: from.plusSeconds(nextInterval())
+            fire = nextFireDate?.takeIf { it > from } ?: from.plusSeconds(nextInterval(rng))
         }
 
         val results = ArrayList<Instant>(min(limit, 64))
@@ -254,7 +281,7 @@ public class ReminderScheduler(
                 }
                 paused = null
                 // Like tick, draw where the pause ends and drop the interval outside the active hours.
-                val interval = nextInterval()
+                val interval = nextInterval(rng)
                 fire = if (isWithinActiveHours(cursor)) cursor.plusSeconds(interval) else null
                 continue
             }
@@ -262,11 +289,11 @@ public class ReminderScheduler(
             if (!isWithinActiveHours(cursor)) {
                 val nextActive = firstMinute(cursor, until) { isWithinActiveHours(it) } ?: break
                 cursor = nextActive
-                fire = cursor.plusSeconds(nextInterval())
+                fire = cursor.plusSeconds(nextInterval(rng))
                 continue
             }
 
-            val target = fire ?: cursor.plusSeconds(nextInterval())
+            val target = fire ?: cursor.plusSeconds(nextInterval(rng))
             fire = target
 
             val inactive = firstInactiveDate(cursor, minOf(target, until))
@@ -279,7 +306,7 @@ public class ReminderScheduler(
             if (target > until) break
             results.add(target)
             cursor = target
-            fire = target.plusSeconds(nextInterval())
+            fire = target.plusSeconds(nextInterval(rng))
         }
         return results
     }
@@ -321,12 +348,12 @@ public class ReminderScheduler(
         hasUnansweredReminder = false
     }
 
-    /** The interval, jittered by a whole number of seconds when the config asks for it. */
-    private fun nextInterval(): Double {
+    /** The interval, jittered by a whole number of seconds drawn from [rng] when the config asks for it. */
+    private fun nextInterval(rng: RandomSource = random): Double {
         val interval = config.intervalSeconds
         if (config.intervalJitterSeconds > 0) {
             val jitter = min(config.intervalJitterSeconds, max(interval - 1, 0.0))
-            val unit = random.nextUnit()
+            val unit = rng.nextUnit()
             return interval + floor((unit * 2 - 1) * jitter + 0.5)
         }
         return interval

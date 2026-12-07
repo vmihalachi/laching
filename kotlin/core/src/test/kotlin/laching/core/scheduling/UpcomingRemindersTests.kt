@@ -75,19 +75,44 @@ class UpcomingRemindersTests {
         assertEquals(emptyList(), s.upcomingReminders(monday(10), monday(13), limit = 0))
     }
 
-    /**
-     * A scheduler built Monday 09:30 with quiet hour 12, jitter 300 s and `SplitMix64(42)`, paused until [pausedUntil],
-     * and the clock it reads.
-     */
-    private fun jitteredPaused(pausedUntil: Instant): Pair<ReminderScheduler, MockClock> {
-        val clock = MockClock(monday(9, 30))
-        val config = SchedulerConfig(quietHours = setOf(12), intervalJitterSeconds = 300.0)
+    @Test
+    fun `planning with jitter draws from a copy of the random source`() {
+        fun jittered() =
+            ReminderScheduler(
+                SchedulerConfig(intervalJitterSeconds = 300.0),
+                MockClock(monday(9, 30)),
+                MockIdle(),
+                MockBusy(),
+                timeZone = zone,
+                random = SplitMix64(42uL),
+            )
+
+        // The numbers Swift's upcomingReminders gives with SplitMix64(seed: 42), which plans on a copy of its source.
+        val planned = listOf(at(10, 17, 25), at(10, 59, 1), at(11, 41, 48), at(12, 25, 15))
+
+        val s = jittered()
+        assertEquals(planned, s.upcomingReminders(monday(9, 30), monday(12, 30)))
+        assertEquals(planned, s.upcomingReminders(monday(9, 30), monday(12, 30)), "a second plan draws the same")
+
+        val twin = jittered()
+        s.sessionCompleted()
+        twin.sessionCompleted()
+        assertEquals(at(10, 11, 36), s.nextFireDate, "planning leaves the random source where it was")
+        assertEquals(twin.nextFireDate, s.nextFireDate)
+    }
+
+    /** A scheduler built at [built] with jitter 300 s and `SplitMix64(42)`, and the clock it reads. */
+    private fun jitteredAt(
+        built: Instant,
+        quietHours: Set<Int> = emptySet(),
+    ): Pair<ReminderScheduler, MockClock> {
+        val clock = MockClock(built)
+        val config = SchedulerConfig(quietHours = quietHours, intervalJitterSeconds = 300.0)
         val s = ReminderScheduler(config, clock, MockIdle(), MockBusy(), timeZone = zone, random = SplitMix64(42uL))
-        s.pauseUntil(pausedUntil)
         return s to clock
     }
 
-    /** Ticks at [from] and then every second through [until]; the instants it reminded at. */
+    /** Ticks at [from] and then every second through [until]; the instants it reminded at, from [from] on. */
     private fun tickEverySecond(
         s: ReminderScheduler,
         clock: MockClock,
@@ -104,38 +129,91 @@ class UpcomingRemindersTests {
         return fired
     }
 
+    /** Ticks only at [dates]; the ones it reminded at. */
+    private fun tickAt(
+        s: ReminderScheduler,
+        clock: MockClock,
+        dates: List<Instant>,
+    ): List<Instant> =
+        dates.filter {
+            clock.now = it
+            s.tick() == SchedulerDecision.REMIND
+        }
+
     private fun at(
         hour: Int,
         minute: Int,
         second: Long,
     ) = monday(hour, minute).plusSeconds(second)
 
-    // Each plan runs on a twin built the same way, so the ticking scheduler's random source starts where the plan's did.
+    @Test
+    fun `tick run every second fires the planned dates when the source copies`() {
+        val (s, clock) = jitteredAt(monday(9, 30))
+        val planned = s.upcomingReminders(monday(9, 30), monday(12, 30))
+        assertEquals(4, planned.size)
+        assertEquals(planned, tickEverySecond(s, clock, monday(9, 30), monday(12, 30)))
+
+        val (quiet, quietClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
+        val acrossQuiet = quiet.upcomingReminders(monday(9, 30), monday(16))
+        assertEquals(
+            listOf(
+                at(10, 17, 25),
+                at(10, 59, 1),
+                at(11, 41, 48),
+                at(13, 40, 23),
+                at(14, 29, 4),
+                at(15, 11, 15),
+                at(15, 59, 15),
+            ),
+            acrossQuiet,
+        )
+        assertEquals(acrossQuiet, tickEverySecond(quiet, quietClock, monday(9, 30), monday(16)), "across a quiet hour")
+
+        val (early, earlyClock) = jitteredAt(monday(8))
+        assertEquals(null, early.nextFireDate)
+        val fromNine = early.upcomingReminders(monday(9), monday(12))
+        assertEquals(fromNine, tickEverySecond(early, earlyClock, monday(9), monday(12)), "from no next fire date")
+    }
+
     @Test
     fun `tick run every second fires the planned dates wherever a pause ends`() {
-        val inside = listOf(at(11, 51, 36), at(13, 43, 27), at(14, 23, 50), at(15, 12, 31), at(15, 54, 42))
-        assertEquals(inside, jitteredPaused(monday(11, 10)).first.upcomingReminders(monday(9, 30), monday(16)))
-        val (s, clock) = jitteredPaused(monday(11, 10))
-        assertEquals(inside, tickEverySecond(s, clock, monday(9, 30), monday(16)), "ends inside")
+        val (inside, insideClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
+        inside.pauseUntil(monday(11, 10))
+        val afterInside = inside.upcomingReminders(monday(9, 30), monday(16))
+        val pausedTo1110 = listOf(at(11, 51, 36), at(13, 43, 27), at(14, 23, 50), at(15, 12, 31), at(15, 54, 42))
+        assertEquals(pausedTo1110, afterInside)
+        assertEquals(afterInside, tickEverySecond(inside, insideClock, monday(9, 30), monday(16)), "ends inside")
 
-        // tick draws an interval where the pause ends, at 12:10, and drops it in the quiet hour: the plan does too.
+        // tick draws an interval when the pause ends at 12:10 and drops it in the quiet hour; the plan does too.
         val fired = listOf(at(13, 42, 47), at(14, 26, 14), at(15, 6, 37), at(15, 55, 18))
-        assertEquals(fired, jitteredPaused(monday(12, 10)).first.upcomingReminders(monday(9, 30), monday(16)))
-        val (quiet, quietClock) = jitteredPaused(monday(12, 10))
+        val (quiet, quietClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
+        quiet.pauseUntil(monday(12, 10))
+        assertEquals(fired, quiet.upcomingReminders(monday(9, 30), monday(16)))
         assertEquals(fired, tickEverySecond(quiet, quietClock, monday(9, 30), monday(16)), "ends in a quiet hour")
 
         // A pause at or before from ends at tick's first call, at from, inside the active hours or not.
-        assertEquals(fired, jitteredPaused(monday(11, 10)).first.upcomingReminders(monday(11, 20), monday(16)))
-        val (before, beforeClock) = jitteredPaused(monday(11, 10))
+        val (before, beforeClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
+        before.pauseUntil(monday(11, 10))
+        assertEquals(fired, before.upcomingReminders(monday(11, 20), monday(16)))
         assertEquals(fired, tickEverySecond(before, beforeClock, monday(11, 20), monday(16)), "ends before from")
         for (from in listOf(monday(12, 10), monday(12, 20))) {
-            assertEquals(
-                fired,
-                jitteredPaused(monday(12, 10)).first.upcomingReminders(from, monday(16)),
-                "planned from $from",
-            )
-            val (early, earlyClock) = jitteredPaused(monday(12, 10))
+            val (early, earlyClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
+            early.pauseUntil(monday(12, 10))
+            assertEquals(fired, early.upcomingReminders(from, monday(16)), "planned from $from")
             assertEquals(fired, tickEverySecond(early, earlyClock, from, monday(16)), "fired from $from")
         }
+    }
+
+    @Test
+    fun `tick run only at the planned dates drifts from them`() {
+        val (quiet, quietClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
+        val acrossQuiet = quiet.upcomingReminders(monday(9, 30), monday(16))
+        assertEquals(acrossQuiet - at(15, 11, 15), tickAt(quiet, quietClock, acrossQuiet), "across a quiet hour")
+
+        val (early, earlyClock) = jitteredAt(monday(8))
+        val fromNine = early.upcomingReminders(monday(9), monday(12))
+        assertEquals(listOf(at(9, 47, 25), at(10, 29, 1), at(11, 11, 48), at(11, 55, 15)), fromNine)
+        val fired = tickAt(early, earlyClock, fromNine)
+        assertEquals(listOf(at(11, 11, 48), at(11, 55, 15)), fired, "from no next fire date")
     }
 }

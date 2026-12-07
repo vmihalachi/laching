@@ -30,6 +30,16 @@ class SplitMix64Tests {
     }
 
     @Test
+    fun `a copy draws what the source would next and leaves it be`() {
+        val random = SplitMix64(42uL)
+        random.next()
+        val copy = random.copy()
+        assertEquals(2949826092126892291uL, copy.next())
+        assertEquals(5139283748462763858uL, copy.next())
+        assertEquals(2949826092126892291uL, random.next())
+    }
+
+    @Test
     fun `the state advances by the golden gamma`() {
         val random = SplitMix64(1uL)
         random.next()
