@@ -701,6 +701,11 @@ class StopAndParity(HookTestCase):
         again = self.run_hook("stop", {"session_id": "stop"})
         self.assertEqual(again.returncode, 2, again.stderr)
         self.assertIn("Not run since your last edit:\n- conformance vectors (", again.stderr)
+        # Nor is a check's --help: the tool printed its usage and ran no test.
+        self.run_hook("post", {"session_id": "stop", "tool_name": "Bash", "tool_input": {"command": "swift test --help"}})
+        again = self.run_hook("stop", {"session_id": "stop"})
+        self.assertEqual(again.returncode, 2, again.stderr)
+        self.assertIn("core package tests (", again.stderr)
 
     @unittest.skipIf(BASH is None, NO_SHELL)
     def test_the_reminder_names_for_each_slow_check_only_the_files_that_ask_for_it(self):
@@ -1197,6 +1202,7 @@ class WhatACommandRan(HookTestCase):
         self.assert_ran("swift test --skip-build", "swift-test")
         self.assert_ran("swift test list")
         self.assert_ran("swift test --list-tests")
+        self.assert_ran("swift test -l")
         self.assert_ran("dotnet test --filter Name~Phrase", unjudged + "dotnet-test", unjudged + "dotnet-app-test")
         self.assert_ran("dotnet test --list-tests")
         self.assert_ran("./gradlew :core:test --tests '*PhraseTest'", unjudged + "gradle-core-test")
@@ -1209,6 +1215,62 @@ class WhatACommandRan(HookTestCase):
         self.assert_ran("xcodebuild -scheme Fixture build-for-testing")
         self.assert_ran("laching/tools/windows/vm.sh build && laching/tools/windows/vm.sh test",
                         "winui-build", "dotnet-test", "dotnet-app-test")
+
+    def test_a_help_version_or_dry_run_ran_nothing(self):
+        # The tool printed its help or version, or planned the run without running it: no test ran, nothing built.
+        self.enable_android()
+        for command in (
+            "swift test --help",
+            "swift test -h",
+            "swift test --version",
+            "swift test --package-path macos/FixtureCore --help",
+            "swift test --help-hidden",
+            "swift test -help-hidden",
+            "swift test --experimental-dump-help",
+            "swift test --show-codecov-path",
+            "swift test --show-code-coverage-path",
+            "swift test --show-coverage-path",
+            "dotnet test --help",
+            "dotnet test -h",
+            "dotnet test -?",
+            "dotnet test --version",
+            "cd windows && dotnet test Fixture.Core.Tests --help",
+            "xcodebuild test -help",
+            "xcodebuild -scheme A -h test",
+            "xcodebuild -scheme A --help test",
+            "xcodebuild -usage test",
+            "xcodebuild -version test",
+            "xcodebuild -scheme A test -dry-run",
+            "xcodebuild -scheme A -n test",
+            "xcodebuild -scheme A -showBuildSettings test",
+            "xcodebuild -scheme A -showdestinations test",
+            "xcodebuild -scheme A -showTestPlans test",
+            "xcodebuild -list test",
+            "xcodebuild -scheme A test -enumerate-tests",
+            "./gradlew test --dry-run",
+            "./gradlew test -m",
+            "./gradlew :core:test :app:assembleDebug --dry-run",
+            "./gradlew build --help",
+            "./gradlew build -h",
+            "./gradlew build -?",
+            "./gradlew build --version",
+            "./gradlew build -v",
+            "./gradlew :core:test --status",
+            "./gradlew build --stop",
+            "laching/tools/windows/vm.sh build --help",
+            "laching/tools/windows/vm.sh screenshots -h",
+            "laching/tools/windows/vm.sh smoke --help",
+            "laching/tools/windows/vm.sh test --help",
+        ):
+            self.assert_ran(command)
+        # After a `--` dotnet passes the words on to the test run and vm.sh to its command (its ARGS): the check runs.
+        self.assert_ran("dotnet test -- --help", "dotnet-test", "dotnet-app-test")
+        self.assert_ran("laching/tools/windows/vm.sh build -- --help", "winui-build")
+        # conformance.sh takes no options: it regenerates the vectors whatever it is given.
+        self.assert_ran("bash laching/tools/conformance.sh --help", "conformance")
+        # Options that look alike but run the tests: dotnet's -v is its verbosity, swift's -v verbose output.
+        self.assert_ran("dotnet test -v q", "dotnet-test", "dotnet-app-test")
+        self.assert_ran("swift test -v", "swift-test")
 
     def test_an_apps_ran_pattern_goes_by_the_same_rule(self):
         self.configure(slow=[
