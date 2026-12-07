@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -164,11 +165,7 @@ internal sealed class JobDispatcher<TContext>(
         var now = timeProvider.GetUtcNow();
         var retry = job.Attempts < options.MaxAttempts;
         var runAfter = retry ? now + RetryDelay(job.Attempts) : job.RunAfter;
-        var error = $"{exception.GetType().FullName}: {exception.Message}";
-        if (error.Length > MaxErrorLength)
-        {
-            error = error[..MaxErrorLength];
-        }
+        var error = Storable($"{exception.GetType().FullName}: {exception.Message}");
 
         var updated = await ClaimedBy(db, job).ExecuteUpdateAsync(setters => setters
             .SetProperty(j => j.Status, retry ? JobStatus.Pending : JobStatus.Failed)
@@ -189,6 +186,30 @@ internal sealed class JobDispatcher<TContext>(
         {
             JobLog.JobFailed(logger, exception, job.Id, job.Type, job.Attempts);
         }
+    }
+
+    // At most MaxErrorLength characters that a text column takes: PostgreSQL refuses U+0000 and Npgsql half of a
+    // surrogate pair, which the cut itself can leave. Either would fail the update that records the failure, and
+    // the job would wait out its lease instead of retrying.
+    private static string Storable(string error)
+    {
+        if (error.Length > MaxErrorLength)
+        {
+            error = error[..MaxErrorLength];
+            if (char.IsHighSurrogate(error[^1]))
+            {
+                error = error[..^1];
+            }
+        }
+
+        // EnumerateRunes gives U+FFFD for half a pair.
+        var storable = new StringBuilder(error.Length);
+        foreach (var rune in error.EnumerateRunes())
+        {
+            storable.Append(rune.Value == 0 ? Rune.ReplacementChar : rune);
+        }
+
+        return storable.ToString();
     }
 
     // The host is stopping before the handler finished. Nothing failed, so the job keeps the

@@ -27,6 +27,17 @@ public sealed class FailingHandler : IJobHandler<TestJob>
         throw new InvalidOperationException($"Job {job.Number} broke.");
 }
 
+/// <summary>
+/// The message <see cref="ThrowingHandler"/> fails with.
+/// </summary>
+public sealed record Failure(string Message);
+
+public sealed class ThrowingHandler(Failure failure) : IJobHandler<TestJob>
+{
+    public Task HandleAsync(TestJob job, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException(failure.Message);
+}
+
 public sealed class BlockingHandler(Recorder recorder) : IJobHandler<TestJob>
 {
     public async Task HandleAsync(TestJob job, CancellationToken cancellationToken)
