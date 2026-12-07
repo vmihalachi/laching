@@ -1052,7 +1052,8 @@ def ran_kinds(command, passed=False):
 def part_kinds(words, went=""):
     """The slow checks one command is: `words` from its program on (`run_words`), `went` the folders the command line
     changed to before it. A run of only some of a check's tests (`--filter`, `--tests`, `-only-testing`) is that check
-    as `UNJUDGED`: it ran, but it doesn't count; a listing of them (`--list-tests`) is none."""
+    as `UNJUDGED`: it ran, but it doesn't count; a listing of them (`--list-tests`) is none, and so is a help, a version
+    or a dry run (`ASKS_ONLY`)."""
     # The app's own: its pattern has to match from the command's first word, or from the script an interpreter runs
     # (`python3 scripts/check.py`), not somewhere in the arguments.
     head = 1
@@ -1063,6 +1064,10 @@ def part_kinds(words, went=""):
     if program(words) in SHELLS:  # `bash laching/tools/conformance.sh`: the script is the program
         words = words[head - 1:]
     text = " ".join([program(words), *words[1:]])
+    tool = "gradle" if re.match(r"gradlew?(\.bat)?$", program(words)) else re.sub(r"\.exe$", "", program(words))
+    end = words.index("--") if "--" in words else len(words)  # after it, the tests' own words (vm.sh's ARGS)
+    if ASKS_ONLY.get(tool, set()) & set(words[1:end]):
+        return kinds  # the tool printed its help or version, or planned the run: no test ran, nothing built
     if re.match(r"xcodebuild\s(.*\s)?test(-without-building)?(\s|$)", text):
         kinds.append(part_of(r"\s-(only|skip)-testing\b", text, "xcodebuild-test"))
     if program(words).endswith("conformance.sh"):
@@ -1102,6 +1107,19 @@ def part_kinds(words, went=""):
     if tool_name and re.match(rf"{re.escape(tool_name)}\s+(run\s+)?build\b", text):
         kinds.append("landing-build")
     return kinds
+
+
+ASKS_ONLY = {
+    "swift": {"-h", "-help", "--help", "--version"},
+    "dotnet": {"-h", "-?", "/?", "/h", "--help", "--version"},
+    "xcodebuild": {"-help", "-usage", "-version", "-dry-run", "-n", "-list", "-showsdks", "-showdestinations",
+                   "-showTestPlans", "-showBuildSettings"},
+    "gradle": {"-h", "-?", "--help", "-v", "--version", "-m", "--dry-run"},
+    "vm.sh": {"-h", "--help"},
+}
+"""The options with which a built-in check's tool prints its help, its version or a listing, or plans the run without
+running it (`--dry-run`): the command is none of the checks. dotnet's `-v` is its verbosity and swift's verbose output,
+so not here. `conformance.sh` takes no options: it regenerates the vectors whatever it is given."""
 
 
 def project_name(path):
