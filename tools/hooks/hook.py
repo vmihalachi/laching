@@ -136,9 +136,11 @@ class InRoot(companion.Config):
 
 
 def link_below():
-    """Adds to `LINKS` each symlink right inside a folder companion.json names that leads out of the root (a real
-    voices/ whose Voice links to a voices repository beside the app), so a file there is guarded by its real path too.
-    One level, so the hook never walks an app's tree; `in_root` names a file through a deeper link."""
+    """Adds to `ALIASES` each symlink right inside a folder companion.json names (a real voices/ whose Voice links to a
+    voices repository beside the app, or to another folder in the checkout), so a file there is guarded by its real path
+    too, and to `LINKS` the ones that lead out of the root. A link back up to the folder or above it names nothing: it
+    would name every file. One level, so the hook never walks an app's tree; `in_root` names a file through a deeper
+    link."""
     for folder in sorted(NAMED):
         try:
             entries = list(os.scandir(folder)) if folder.is_dir() else []
@@ -149,10 +151,16 @@ def link_below():
                 target = Path(entry.path).resolve() if entry.is_symlink() else None
             except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
                 continue
-            if target is not None and not target.is_relative_to(ROOT):
-                name = (folder / entry.name).relative_to(ROOT).as_posix()
+            try:
+                above = target is not None and folder.resolve().is_relative_to(target)
+            except (OSError, RuntimeError):
+                continue
+            if target is None or above:
+                continue
+            name = (folder / entry.name).relative_to(ROOT).as_posix()
+            if not target.is_relative_to(ROOT):
                 LINKS.setdefault(target, name)
-                ALIASES.append((target, name))
+            ALIASES.append((target, name))
 
 
 def setup(root=None):
@@ -320,6 +328,8 @@ def in_root(path):
     for below, folder in zip([given, *given.parents], given.parents):
         place = folder.resolve()
         if place.is_relative_to(root):
+            if below.name == "..":  # the path leaves the root here, by name
+                return None
             target = below.resolve()
             if not resolved.is_relative_to(target):  # a `..` past the link
                 return None
@@ -353,9 +363,12 @@ def names(path):
 def guarded(path, for_edit):
     """The reason `path` is guarded, by any of its names in the root (`names`) or by the name it was given (a link
     named like a guarded file that leads to one named otherwise), from the root as resolved or as given."""
-    given = Path(os.path.normpath(Path(path).absolute()))  # as written, no link followed
+    try:
+        given = Path(os.path.normpath(Path(path).absolute()))  # as written, no link followed
+    except OSError:  # a relative path from a folder that's gone
+        given = Path(path)
     given = next((given.relative_to(root).as_posix() for root in (ROOT.absolute(), GIVEN_ROOT)
-                  if given.is_relative_to(root)), str(path))
+                  if given.is_absolute() and given.is_relative_to(root)), str(path))
     for name in dict.fromkeys((*names(path), given.replace("\\", "/"))):
         for pattern, why, reads, edits in GUARDED:
             if re.search(pattern, name) and (edits if for_edit else reads):
