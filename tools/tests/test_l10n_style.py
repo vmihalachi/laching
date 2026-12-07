@@ -179,6 +179,14 @@ class CheckTests(StyleTestCase):
         self.assertIn("it app:Say something: formal-or-plural-address: “La preghiamo”", lines[0])
         self.assertEqual(self.run_check("--lang", "en"), (0, ["l10n-style: ok"]), "the source language has no translation")
 
+    def test_a_language_the_app_lacks_is_refused(self):
+        self.say("Say something", "de", FORMAL)
+        for words in (["zz"], ["DE"], ["de", "zz"]):
+            with self.subTest(words=words):
+                said = self.refused("--lang", *words)
+                self.assertIn("l10n-style: unknown language " + ", ".join(w for w in words if w != "de"), said)
+                self.assertIn("(languages.all: en, it, de)", said)
+
     def test_a_string_left_in_the_source_language(self):
         self.say("Hello. This is how I sound.", "de", "Hello. This is how I sound.")
         self.say("Shh", "de", "Shh")

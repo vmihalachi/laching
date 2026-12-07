@@ -347,6 +347,9 @@ python3 laching/tools/l10n-style.py [--lang ja ko]   # 0 and `l10n-style: ok`, o
 python3 laching/tools/l10n-style.py --self-test      # every rule catches its `bad` examples and passes its `good`
 ```
 
+`--lang` takes the codes as `languages.all` writes them (`pt-BR`, not `pt-br`): one the app lacks is refused with exit
+2, so a mistyped code never reads as `ok`.
+
 **What it never does: judge meaning.** It finds a known kind of mistake by pattern. A word taken in its other sense, a
 calque, one thing called two names the rules don't list or a sentence that reads badly passes it; those are for the
 second reader the `localization` skill asks for (a stronger model as a native copy editor, for a new language, a full
