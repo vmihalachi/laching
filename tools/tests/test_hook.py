@@ -1357,6 +1357,17 @@ class WhatACommandRan(HookTestCase):
         self.assertEqual([part.kept for part in parts], [False] * 5, "a pipe, a `;` with more after it, an `&`")
         self.assertEqual([part.captured for part in parts], [False, False, False, True, False])
         self.assertEqual([part.background for part in parts], [False, False, False, True, True])
+        self.assertTrue(parts[1].pipes and parts[1].pipes == parts[2].pipes, "make and tee: one pipeline")
+        self.assertEqual([part.pipes for part in (parts[0], parts[3], parts[4])], [frozenset()] * 3)
+        # A compound piped on, or fed by a pipe, runs every command in it in that pipeline; a `;` ends one.
+        for command in ("{ sleep 5; } | tee log", "(sleep 5) | tee log", "cat | { echo; sleep 5; }",
+                        "cat | while read x; do sleep 5; done"):
+            parts = [part for part in self.hook.shell_parts(command) if part.words]
+            sleep = next(part for part in parts if part.words[0] == "sleep")
+            reader = next(part for part in parts if part.words[0] in ("cat", "tee"))
+            self.assertTrue(sleep.pipes & reader.pipes, command)
+        parts = self.hook.shell_parts("cat a | head; sleep 5")
+        self.assertFalse(parts[0].pipes & parts[2].pipes)
         parts = self.hook.shell_parts("until gh run view 7 | grep -q completed; do sleep 30; done")
         self.assertEqual([(part.keywords, part.words) for part in parts], [
             (["until"], ["gh", "run", "view", "7"]), ([], ["grep", "-q", "completed"]), (["do"], ["sleep", "30"]),
@@ -1476,6 +1487,23 @@ class ForegroundWaits(HookTestCase):
             "bash -c 'sleep 300'",
             "if true; then sleep 300; fi",
             'echo "$(sleep 300)"',
+            # A pipeline waits for every command in it, and a reader that only passes on what it reads (`cat`, `tee`,
+            # `head`, `tail`) gets its end of input only when the `sleep` ends: piped to or from one, it is no work.
+            "sleep 600 | true",
+            "echo hi | sleep 600",
+            "sleep 600 | cat",
+            "sleep 600 | tee log",
+            "cat | sleep 600",
+            "sleep 600 | head -1",
+            "sleep 600 |& tail -n 5",
+            "sleep 600 | cat | tee log",
+            "time sleep 600 | cat > out.txt",
+            "(sleep 600) | cat",
+            "{ sleep 600; } | tee log",
+            "cat | { sleep 600; }",
+            "bash -c 'sleep 600' | cat",
+            "(sleep 600 | cat) | tee log",
+            "sleep 20 | cat; sleep 20",
             "until curl -sf localhost:8080/health; do sleep 1; done",
             "while true; do gh run view 7; sleep 45; done",
             "while sleep 5; do gh pr checks; done",
@@ -1508,6 +1536,17 @@ class ForegroundWaits(HookTestCase):
             "open -a Simulator && sleep 10 && xcrun simctl list",
             "npm start & sleep 5; curl -s localhost:3000",
             "./server & sleep 45; curl -s localhost:3000",  # not only a sleep: the command does its own work after it
+            # A reader beside a `sleep` but not piped to or from it does its own work; so does any other program in
+            # the pipe, and a short `sleep` piped into a reader is a short pause.
+            "cat log; sleep 600",
+            "sleep 600; tail -n 20 log",
+            "cat log | head; sleep 600",
+            "make 2>&1 | tee build.log; sleep 60",
+            "sleep 600 | nc localhost 80",  # the `sleep` keeps the reader's input open while it works
+            "sleep 600 | cat | grep -c x",
+            'echo "$(sleep 20 | cat)"',
+            "sleep 20 | cat",
+            "sleep 600 | cat &",
             "sleep $DELAY",  # no number to judge
             "sleep 2e1",  # 20 seconds
             "sleep 0x1d",  # strtod reads the `d` as a hex digit: 29 seconds, not a day

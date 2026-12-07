@@ -49,6 +49,7 @@ open (Copilot denies on any other non-zero exit, so errors exit 0), including a 
 hook that crashes says so to the user in a systemMessage.
 """
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -334,7 +335,7 @@ def deny(reason):
 
 # --- What a shell command runs ---------------------------------------------------------------------------------------
 
-Part = namedtuple("Part", "words keywords kept captured background")
+Part = namedtuple("Part", "words keywords kept captured background pipes", defaults=(frozenset(),))
 Part.__doc__ = """One simple command of a shell command line (`shell_parts`).
 
 words       its words with the quotes removed and without redirections: the program and its arguments, after any
@@ -345,6 +346,8 @@ kept        its failure is the whole command's: nothing after it replaces its ex
             (`|| exit 1`, `set -e`).
 captured    it runs inside `$(...)`, backquotes or `<(...)`.
 background  it runs behind an `&`: its own, its subshell's, or that of the loop, `if` or `{ }` it is in.
+pipes       the pipelines (`a | b`) it is in, as numbers the parts of one pipeline share: its own, and that of the
+            subshell, `bash -c`, loop, `if` or `{ }` it is in. Empty when it is in none.
 """
 
 KEYWORDS = frozenset(("if", "then", "elif", "else", "fi", "while", "until", "do", "done", "esac", "!", "{", "}"))
@@ -587,19 +590,23 @@ def set_options(words, options):
                 options[name] = word[0] == "-"
 
 
-def flatten(commands, parts, kept=True, captured=False, background=False, options=None):
+def flatten(commands, parts, kept=True, captured=False, background=False, options=None, in_pipes=frozenset(),
+            numbers=None):
     """Appends the `Part`s of `commands` (`ShellText.commands`) to `parts`. `options`: those of `set_options` in force
-    where they run."""
+    where they run; `in_pipes`: the pipelines they are in (`Part.pipes`); `numbers`: where those pipelines' numbers come
+    from, one for the whole command line."""
     options, last = dict(options or {}), len(commands) - 1
+    numbers = itertools.count(1) if numbers is None else numbers
     # The compound commands each command is in, innermost last: for each, whether the command is in its condition (a
     # loop's header, all of a `case`), and the compound as [its keyword, its closing word, whether a condition is being
     # read, the command that opens it, the command that closes it].
-    stack, around = [], []
+    stack, around, compounds = [], [], []
     for index, command in enumerate(commands):
         keywords, words = split_keywords(command)
         for word in keywords + words[:1]:
             if word in COMPOUNDS:
                 stack.append([word, COMPOUNDS[word], word != "{", index, None])
+                compounds.append(stack[-1])
             elif word in ("then", "do", "else") and stack:
                 stack[-1][2] = False
             elif word == "elif" and stack:
@@ -607,6 +614,26 @@ def flatten(commands, parts, kept=True, captured=False, background=False, option
             elif stack and word == stack[-1][1]:
                 stack.pop()[4] = index
         around.append([(entry, entry[2]) for entry in stack])
+    # The pipelines each command is in: its own (`a | b`), and that of a compound piped to or from others
+    # (`{ ...; } | b`, `a | while ...; done`), which runs every command in it there.
+    own, pipes = [None] * len(commands), [set(in_pipes) for _ in commands]
+    for index, command in enumerate(commands):
+        if index and commands[index - 1]["sep"] in ("|", "|&"):
+            own[index] = own[index - 1]
+        elif command["sep"] in ("|", "|&"):
+            own[index] = next(numbers)
+        if own[index] is not None:
+            pipes[index].add(own[index])
+    for _, _, _, opener, closer in compounds:
+        if closer is None:
+            continue
+        joined = set()
+        if opener and commands[opener - 1]["sep"] in ("|", "|&"):  # fed by a pipe
+            joined.add(own[opener])
+        if commands[closer]["sep"] in ("|", "|&"):  # piped on
+            joined.add(own[closer])
+        for index in range(opener, closer + 1):
+            pipes[index] |= joined
 
     def closes(index):
         """Whether the command at `index` only closes compounds (`}`, `done`, `fi`): it is no later command."""
@@ -673,17 +700,18 @@ def flatten(commands, parts, kept=True, captured=False, background=False, option
         ok = kept and ok
         behind = background or ends[index] == "&"
         for sub in command["subs"]:
-            flatten(sub, parts, False, True, behind)
+            flatten(sub, parts, False, True, behind, numbers=numbers)
         group = command["group"]
         script = shell_script(run_words(words)) if group is None else None
         if group is not None or script is not None:  # a subshell, or `bash -c '...'`: its commands stand for it
             if keywords:
-                parts.append(Part([], keywords, False, captured, behind))
+                parts.append(Part([], keywords, False, captured, behind, frozenset(pipes[index])))
             inner = group if group is not None else ShellText(script).commands()
             # A subshell has the options; it ignores `set -e` where the shell would for it. `bash -c` has its own.
-            flatten(inner, parts, ok, captured, behind, {**options, "errexit": errexit} if group is not None else None)
+            flatten(inner, parts, ok, captured, behind, {**options, "errexit": errexit} if group is not None else None,
+                    pipes[index], numbers)
         elif words or keywords:
-            parts.append(Part(words, keywords, ok, captured, behind))
+            parts.append(Part(words, keywords, ok, captured, behind, frozenset(pipes[index])))
         set_options(words, options)
 
 
@@ -838,6 +866,8 @@ def pre_one(event):
 
 
 FILLERS = frozenset(("echo", "printf", "true", ":", "date"))  # beside a `sleep`, they leave the command a wait
+# Piped to or from a `sleep`, these only pass on what they read, and the pipeline waits for the `sleep` all the same.
+PASS_ON = frozenset(("cat", "tee", "head", "tail"))
 SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 # A number as strtod reads it, as BSD and GNU sleep do: a sign, then decimal with an exponent (`1e3`) or hexadecimal
 # with a binary one (`0x258`, `0x1.2cp9`). ASCII digits only, as strtod's. Matched from the start and greedy, as strtod
@@ -884,15 +914,20 @@ def foreground_wait(command):
     but `sleep` for hooks.foregroundSleepSeconds or longer (an `echo` beside it changes nothing), or a loop around a
     `sleep` that waits for something: a `while`/`until`, or a `for`/`select` that leaves on a `break` (or `exit`) once
     it saw it and would sleep that long or longer in all its rounds (`$(seq 60)` rounds: no telling, so long). The agent
-    sits in it and learns nothing until it ends. A `sleep` counts where the command runs it (`shell_parts`): not in a
-    heredoc, a quoted string or a script being written, and not behind an `&`. A pause between two steps
-    (`start-server & sleep 5; curl ...`), a few short retries, a `for` loop that waits for nothing and a `while read`
-    over lines pass."""
+    sits in it and learns nothing until it ends. A pipeline waits for every command in it, so a reader that only passes
+    on what it reads (`PASS_ON`: `sleep 600 | cat`, `cat | sleep 600`) changes nothing either; beside the `sleep` but
+    not piped to or from it (`cat log; sleep 600`) it is the command's own work. A `sleep` counts where the command
+    runs it (`shell_parts`): not in a heredoc, a quoted string or a script being written, and not behind an `&`. A
+    pause between two steps (`start-server & sleep 5; curl ...`), a few short retries, a `for` loop that waits for
+    nothing and a `while read` over lines pass."""
     if not WAIT_SECONDS or "sleep" not in str(command):
         return None
     # For each loop open here: [its keyword, it polls, a sleep runs in it, the seconds one round sleeps, its rounds].
     loops, slept, only = [], 0.0, True
-    for part in shell_parts(command):
+    parts = shell_parts(command)
+    sleeping = {pipe for part in parts if not part.background and program(run_words(part.words)) == "sleep"
+                for pipe in part.pipes}  # the pipelines a foreground `sleep` holds open
+    for part in parts:
         words = run_words(part.words)
         name = program(words)
         for keyword in part.keywords:
@@ -916,7 +951,7 @@ def foreground_wait(command):
         elif name in ("break", "exit") and loops:
             if loops[-1][0] in ("for", "select"):  # a `while read` that leaves early still reads only its lines
                 loops[-1][1] = True
-        elif name not in FILLERS:
+        elif name not in FILLERS and not (name in PASS_ON and sleeping & part.pipes):
             only = False
     if only and slept >= WAIT_SECONDS:
         how_long = "forever" if slept == float("inf") else f"for {slept:g} seconds"
