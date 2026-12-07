@@ -813,9 +813,11 @@ WAIT_INSTEAD = ("Run the long command itself in the background (Claude Code: the
 
 def sleep_seconds(words):
     """How long `sleep <words>` sleeps, in seconds: its numbers added up, as BSD and GNU sleep do (`1m 30s`), each read
-    as strtod reads it (`1e3`, `0x258`, `+600`; a negative one subtracts, as macOS sleep does). `infinity`, or a number
-    too big for a float, is forever; a word that is no number (`$DELAY`) counts for nothing; a first word that is an
-    option (`-1`) makes sleep refuse its arguments, so no wait. Never raises: a crash here would fail the hook open."""
+    as strtod reads it (`1e3`, `0x258`, `+600`; a negative one subtracts, as macOS sleep does). A negative total is no
+    wait, never less: macOS sleep exits at once, so it takes nothing off another sleep's seconds. `infinity`, or a
+    number too big for a float, is forever; a word that is no number (`$DELAY`) counts for nothing; a first word that
+    is an option (`-1`) makes sleep refuse its arguments, so no wait. Never raises: a crash here would fail the hook
+    open."""
     words = list(words)
     if words[:1] == ["--"]:
         words = words[1:]
@@ -834,7 +836,9 @@ def sleep_seconds(words):
             except ValueError:
                 continue
             total += (-number if sign == "-" else number) * SLEEP_UNITS[unit]
-    return float("inf") if total != total else total  # forever minus forever: no telling, so long
+    if total != total:  # forever minus forever: no telling, so long
+        return float("inf")
+    return max(total, 0.0)
 
 
 def foreground_wait(command):

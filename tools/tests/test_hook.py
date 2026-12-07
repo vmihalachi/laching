@@ -1377,6 +1377,11 @@ class ForegroundWaits(HookTestCase):
             "sleep 700 -100",  # macOS sleep adds a negative interval: 600 seconds
             "sleep 0x1p99999",  # too big for a float: forever, not a crash that lets every command through
             "sleep 0x" + "f" * 300,
+            # A sleep whose total is negative waits 0 seconds, not less: it takes nothing off another sleep's wait.
+            "sleep 600; sleep 0 -600",
+            "sleep 600; sleep 600 -0x1p99999",
+            "sleep 600 && sleep 1 -1000",
+            "sleep 0 -600; sleep 600",
             "sleep infinity",
             "/bin/sleep 45",
             "time sleep 60",
@@ -1405,6 +1410,9 @@ class ForegroundWaits(HookTestCase):
             "for i in `seq 10`; do if curl -sf localhost; then break; fi; sleep 5; done",
             "for attempt in 1 2 3; do curl -sf localhost && break; sleep 20; done",
             "for ((i = 0; i < 40; i++)); do curl -sf localhost && exit 0; sleep 3; done",
+            # A negative sleep in a round takes nothing off the round's real sleep.
+            "for i in $(seq 60); do curl -sf x && break; sleep 60; sleep 1 -61; done",
+            "for i in 1 2 3 4 5 6 7 8 9 10; do curl -sf x && break; sleep 60; sleep 0 -60; done",
         )
 
     def test_a_pause_between_two_steps_passes(self):
