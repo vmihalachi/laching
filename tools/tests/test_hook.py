@@ -98,6 +98,21 @@ class PreToolUse(HookTestCase):
         self.assertFalse(self.blocked("Edit", file_path=str(root / "macos/scripts/voice-direction.json")))
         self.assertTrue(self.blocked("Edit", file_path=str(root / "design/locked.txt")), "hooks.guardedExtra")
 
+    def test_root_through_a_symlink(self):
+        """$CLAUDE_PROJECT_DIR through a symlink (macOS's /tmp is /private/tmp, or a symlinked checkout) still guards:
+        the root must match the resolved paths companion.json's keys give, or the hook fails open."""
+        link = Path(self.tmp) / "linked-app"
+        try:
+            link.symlink_to(self.root, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        xcstrings = "macos/Fixture/Resources/Localizable.xcstrings"
+        for path in (link / xcstrings, self.root / xcstrings):
+            done = self.run_hook("pre", {"session_id": "t", "tool_name": "Edit", "tool_input": {"file_path": str(path)}},
+                                 CLAUDE_PROJECT_DIR=str(link))
+            self.assertEqual(done.returncode, 2, done.stderr)
+            self.assertIn("String Catalog", done.stderr)
+
     def test_bash(self):
         xcstrings = "macos/Fixture/Resources/Localizable.xcstrings"
         self.assertTrue(self.blocked("Bash", command=f"cat {xcstrings}"))

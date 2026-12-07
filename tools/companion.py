@@ -1430,9 +1430,11 @@ def consistency(data: dict) -> list[str]:
 
 
 def load(root: Path | None = None, check: bool = True) -> Config:
-    """The companion.json at `root` (found with `find_root` when None). Exits with the problems when it's invalid."""
+    """The companion.json at `root` (found with `find_root` when None). Exits with the problems when it's invalid.
+    The root is resolved here, once for every caller, because `Config.path` resolves what it returns: a root reached
+    through a symlink (macOS's /tmp, a symlinked checkout) would hold none of the paths its own keys give."""
     try:
-        root = root or find_root()
+        root = Path(root).resolve() if root else find_root()
         data = json.loads((root / FILE).read_text("utf8"))
     except (ConfigError, json.JSONDecodeError) as error:
         sys.exit(f"companion: {error}")
