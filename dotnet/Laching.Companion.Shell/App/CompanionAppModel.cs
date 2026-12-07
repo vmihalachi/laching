@@ -68,6 +68,7 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     private readonly IClock clock;
     private readonly DesktopPresence presence = new();
     private IDisposable? tickTimer;
+    private IDisposable? timeChanges;
     private IDisposable? settingsDebounce;
     private IDisposable? bubbleTimer;
     private IDisposable? undoTimer;
@@ -87,8 +88,16 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     private string? desktopBubble;
     private BubbleCountdown? desktopCountdown;
     private DateTimeOffset? desktopHiddenUntil;
+    private bool followsSystemZone;
+    private DateTimeOffset lastZoneCheck;
 
-    /// <param name="timeZone">The user's time zone: the day the scheduler counts and the times the status shows.</param>
+    /// <param name="timeZone">
+    /// The user's time zone: the day the scheduler counts, the hour the lines are picked for and the times the status
+    /// shows. Once launched, the model follows the system's changes to it (<see cref="TimeZoneChanged"/>): a change the
+    /// host reports always moves it to the system's zone; the tick's own check, at most once a minute, moves it only while
+    /// its zone is the system's (this one, or one <see cref="TimeZoneChanged"/> set), so a model given another zone keeps
+    /// it until the host reports a change.
+    /// </param>
     /// <param name="seed">The coordinator's seed (tests pass one; null picks one at random).</param>
     protected CompanionAppModel(
         TSettings settings,
@@ -114,6 +123,8 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         this.host = host;
         this.clock = clock;
         TimeZone = timeZone;
+        followsSystemZone = timeZone.Id == TimeZoneInfo.Local.Id;
+        lastZoneCheck = clock.Now;
         Voices = voices;
         Chime = chime;
         Notifier = notifier;
@@ -160,7 +171,8 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
 
     public CompanionAppConfiguration Configuration { get; }
 
-    public TimeZoneInfo TimeZone { get; }
+    /// <summary>The zone the model and its coordinator read hours and days in; <see cref="TimeZoneChanged"/> moves it.</summary>
+    public TimeZoneInfo TimeZone { get; private set; }
 
     /// <summary>The recorded voices in the app's language.</summary>
     public VoiceLibrary Voices { get; }
@@ -306,6 +318,7 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         RefreshNotificationPermission();
         _ = Purchases.StartAsync();
         tickTimer = host.Timers.Every(20, Tick);
+        timeChanges = host.ObserveTimeChanges(() => TimeZoneChanged());
         RefreshStatus();
         if (!Settings.HasCompletedOnboarding)
             Windows.Show(Roles.Onboarding);
@@ -323,9 +336,13 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
 
     // Ticks and deliveries
 
-    /// <summary>Every 20 s: the scheduler decides, the rules judge, and a line is delivered or not.</summary>
+    /// <summary>
+    /// Every 20 s: the system's zone is checked (at most once a minute), the scheduler decides, the rules judge, and a
+    /// line is delivered or not.
+    /// </summary>
     public void Tick()
     {
+        FollowSystemZone();
         var snapshot = Signals.Snapshot();
         if (Coordinator.Tick(snapshot) is { } delivery)
             Perform(delivery);
@@ -652,6 +669,48 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     }
 
     // Status
+
+    /// <summary>
+    /// The system's time zone or clock changed: moves <see cref="TimeZone"/> and the coordinator's zone (the scheduler's
+    /// day, the dayparts, the weekday lines) to <paramref name="zone"/>, or to the system's zone read afresh when it is
+    /// null, and redraws the status, the desktop and the "back at" line. A launched model calls it itself when the host
+    /// reports a change (<see cref="ICompanionHost{TWindow}.ObserveTimeChanges"/>) and when its tick finds the system's
+    /// zone moved; call it on the UI thread. A zone other than the system's stops the tick's check until the next call
+    /// that sets the system's.
+    /// </summary>
+    public void TimeZoneChanged(TimeZoneInfo? zone = null)
+    {
+        if (zone is null)
+        {
+            // TimeZoneInfo.Local is cached for the life of the process.
+            TimeZoneInfo.ClearCachedData();
+            zone = TimeZoneInfo.Local;
+        }
+        TimeZone = zone;
+        Coordinator.TimeZone = zone;
+        followsSystemZone = zone.Id == TimeZoneInfo.Local.Id;
+        OnPropertyChanged(nameof(TimeZone));
+        OnPropertyChanged(nameof(DesktopBackLine));
+        RefreshStatus();
+    }
+
+    /// <summary>
+    /// The safety net for a change of zone the host never reported (Windows may not broadcast WM_TIMECHANGE for one made
+    /// automatically): while the model's zone is the system's, the system's is read afresh at most once a minute, since
+    /// <see cref="TimeZoneInfo.ClearCachedData"/> drops every cached zone, and the model moves when its id differs.
+    /// </summary>
+    private void FollowSystemZone()
+    {
+        var now = clock.Now;
+        // A clock set back counts as due, so the check never waits out the jump.
+        if (!followsSystemZone || (now - lastZoneCheck < TimeSpan.FromMinutes(1) && now >= lastZoneCheck))
+            return;
+        lastZoneCheck = now;
+        TimeZoneInfo.ClearCachedData();
+        var system = TimeZoneInfo.Local;
+        if (system.Id != TimeZone.Id)
+            TimeZoneChanged(system);
+    }
 
     public void RefreshStatus(Snapshot? snapshot = null)
     {

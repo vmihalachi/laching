@@ -26,7 +26,12 @@ public final class CompanionCoordinator {
     public var unavailableIDs: Set<String> = []
     public private(set) var lastWelcomeAt: Date?
     private let clock: Clock
-    private let calendar: Calendar
+    /// The calendar whose days and hours the active window, the dayparts, the weekday lines and "rest of today" use.
+    /// Set it when the system's time zone changes: it moves the scheduler too, and the next line is picked for the new
+    /// hour. A pause already running keeps its end, an instant.
+    public var calendar: Calendar {
+        didSet { scheduler.calendar = calendar }
+    }
     private var random: RandomSource
     private var lastSnapshot: Snapshot?
 

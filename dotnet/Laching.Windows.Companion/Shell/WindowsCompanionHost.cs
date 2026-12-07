@@ -3,6 +3,7 @@ using Laching.Companion.Settings;
 using Laching.Companion.Shell.App;
 using Laching.Companion.Shell.Desktop;
 using Laching.Companion.Shell.Speech;
+using Laching.Windows.System;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Launcher = Windows.System.Launcher;
@@ -33,8 +34,9 @@ public sealed record CompanionViews<TWindow>(
 /// <summary>
 /// Everything native the model drives on Windows (<see cref="ICompanionHost{TWindow}"/>): the windows
 /// (<see cref="WindowManager{TWindow}"/>), timers on the UI thread, the tray icon
-/// (<see cref="TrayStatusItem"/>), the desktop character, the appearance, the notification settings and quitting. The
-/// app makes one on the UI thread, before the model, and hands both its views. UI thread only.
+/// (<see cref="TrayStatusItem"/>), the desktop character, the appearance, the notification settings, the system's time
+/// changes (<see cref="TimeChangeWatcher"/>) and quitting. The app makes one on the UI thread, before the model, and
+/// hands both its views. UI thread only.
 /// </summary>
 public sealed class WindowsCompanionHost<TWindow> : ICompanionHost<TWindow>, IDisposable
     where TWindow : notnull
@@ -43,6 +45,7 @@ public sealed class WindowsCompanionHost<TWindow> : ICompanionHost<TWindow>, IDi
     private readonly Guid trayIconId;
     private readonly string trayToolTip;
     private readonly DispatcherQueue queue;
+    private readonly List<TimeChanges> timeChanges = [];
     private ElementTheme theme = ElementTheme.Default;
 
     /// <param name="trayIconId">The tray icon's identity (see <see cref="TrayStatusItem"/>).</param>
@@ -130,6 +133,24 @@ public sealed class WindowsCompanionHost<TWindow> : ICompanionHost<TWindow>, IDi
     /// <summary>Settings › System › Notifications, where the app's switch is.</summary>
     public void OpenNotificationSettings() => _ = Launcher.LaunchUriAsync(new Uri("ms-settings:notifications"));
 
+    /// <summary>
+    /// Calls <paramref name="changed"/> on the UI thread, queued, after each <c>WM_TIMECHANGE</c> (the clock or the time
+    /// zone changed; <see cref="TimeChangeWatcher"/>). Null when Windows refused the watcher's window: the app runs on
+    /// without the notice.
+    /// </summary>
+    public IDisposable? ObserveTimeChanges(Action changed)
+    {
+        var watcher = new TimeChangeWatcher();
+        if (!watcher.IsWatching)
+        {
+            watcher.Dispose();
+            return null;
+        }
+        var subscription = new TimeChanges(watcher, changed, queue, timeChanges);
+        timeChanges.Add(subscription);
+        return subscription;
+    }
+
     /// <summary>The app's <see cref="OnQuit"/>, then the tray icon (which would linger until hovered), and the windows go, and the app exits.</summary>
     public void Quit()
     {
@@ -145,6 +166,8 @@ public sealed class WindowsCompanionHost<TWindow> : ICompanionHost<TWindow>, IDi
         StatusItem?.Dispose();
         StatusItem = null;
         (Desktop as IDisposable)?.Dispose();
+        foreach (var subscription in timeChanges.ToArray())
+            subscription.Dispose();
     }
 
     /// <summary>The appearance setting as a XAML theme (<see cref="ElementTheme.Default"/> follows Windows' app mode).</summary>
@@ -155,6 +178,38 @@ public sealed class WindowsCompanionHost<TWindow> : ICompanionHost<TWindow>, IDi
             AppearanceSetting.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
+
+    /// <summary>
+    /// One <see cref="ObserveTimeChanges"/>: its watcher, and the observer it calls through the queue, so the model's
+    /// work runs outside the window procedure. Nothing is called once it is disposed, a change already queued included.
+    /// </summary>
+    private sealed class TimeChanges : IDisposable
+    {
+        private readonly TimeChangeWatcher watcher;
+        private readonly List<TimeChanges> owner;
+        private bool disposed;
+
+        public TimeChanges(TimeChangeWatcher watcher, Action changed, DispatcherQueue queue, List<TimeChanges> owner)
+        {
+            this.watcher = watcher;
+            this.owner = owner;
+            watcher.Changed += () =>
+                queue.TryEnqueue(() =>
+                {
+                    if (!disposed)
+                        changed();
+                });
+        }
+
+        public void Dispose()
+        {
+            if (disposed)
+                return;
+            disposed = true;
+            watcher.Dispose();
+            owner.Remove(this);
+        }
+    }
 
     /// <summary>No desktop character: the app gave no view for one.</summary>
     private sealed class AbsentDesktop : IDesktopCompanion

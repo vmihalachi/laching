@@ -482,6 +482,36 @@
             XCTAssertNil(model.desktopHiddenUntil)
         }
 
+        // MARK: Time zone
+
+        func testAZoneChangeMovesTheStatusTheBackLineAndTheLines() throws {
+            // 10:00 UTC is morning; in Tokyo it is 19:00, evening.
+            let bank = PhraseBank([
+                Phrase("morning", .line(source: "morning"), tags: [.morning]),
+                Phrase("evening", .line(source: "evening"), tags: [.evening]),
+            ])
+            let model = makeModel(bank: bank) { $0.showOnDesktop = true }
+            model.sayNow()
+            XCTAssertEqual(model.said, ["morning"])
+            model.shush(.hour)
+            model.hideDesktop(.hour)
+
+            let tokyo = try ConformanceSupport.calendar("Asia/Tokyo")
+            model.timeZoneChanged(calendar: tokyo)
+            XCTAssertEqual(model.calendar.timeZone, tokyo.timeZone)
+            XCTAssertEqual(model.coordinator.calendar.timeZone, tokyo.timeZone)
+            XCTAssertEqual(model.coordinator.scheduler.calendar.timeZone, tokyo.timeZone)
+            var inTokyo = Date.FormatStyle(date: .omitted, time: .shortened)
+            inTokyo.timeZone = tokyo.timeZone
+            let eleven = ConformanceSupport.monday(11).formatted(inTokyo)  // 20:00 there
+            XCTAssertEqual(model.statusLine, "Shh until \(eleven)")
+            XCTAssertEqual(model.desktopBackLine, "Back at \(eleven)")
+
+            model.wake()
+            model.sayNow()
+            XCTAssertEqual(model.said.last, "evening")
+        }
+
         // MARK: Menus
 
         func testTheMenusFollowTheState() {
