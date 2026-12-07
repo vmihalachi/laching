@@ -8,7 +8,7 @@ export type OgCopy = Record<string, string>;
 export interface OgOptions {
   /** Holds `og-image.svg` (the 1200×630 card, with `{{og.<key>}}` placeholders) and `fonts/*.ttf`. */
   ogDir: string;
-  /** The square icon's SVG (`public/favicon.svg`). */
+  /** The square icon's SVG (`public/favicon.svg`), on any grid: its root has a `viewBox`, or a width and a height in px. */
   iconPath: string;
   /** The card's default font family (it must be in `fonts/`). */
   fontFamily: string;
@@ -56,13 +56,35 @@ export function createRenderer(options: Omit<OgOptions, "iconPath" | "copy">) {
   /** Renders the square icon at `size`. `padded` insets it on `iconBackground` for iOS/Android masks. */
   function renderIcon(iconSvg: string, size: number, { padded = false } = {}) {
     if (!padded) return toPng(iconSvg, size);
-    // Everything up to the root tag's `>` (the XML declaration with it) goes, found by index: a `[^>]*` regex over
-    // the file is quadratic on a run of unclosed `<svg`.
+    // Everything before the root tag (the XML declaration) goes, and the tag's end is found by index: a `[^>]*` regex
+    // over the file is quadratic on a run of unclosed `<svg`.
     const open = iconSvg.indexOf("<svg");
     const close = open < 0 ? -1 : iconSvg.indexOf(">", open);
     if (close < 0) throw new Error("The icon has no <svg> tag");
+    // The root becomes a nested <svg> with a place and a size of its own; everything else it says stays (its
+    // viewBox, namespaces, fill and stroke), so the picture is the unpadded one. The leading \s keeps stroke-width.
+    const placed: Record<string, string> = {};
+    const attributes = iconSvg
+      .slice(open + 4, close)
+      .replace(
+        /\s(x|y|width|height)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+        (_attribute, name: string, double?: string, single?: string) => {
+          placed[name] = double ?? single ?? "";
+          return "";
+        },
+      );
+    let viewBox = "";
+    if (!/\sviewBox\s*=/.test(attributes)) {
+      // Without a viewBox the root's own size is its grid.
+      const px = (value = "") => /^\s*(\d*\.?\d+)(?:px)?\s*$/.exec(value)?.[1];
+      const [width, height] = [px(placed.width), px(placed.height)];
+      if (!width || !height) {
+        throw new Error("The icon needs a viewBox, or a width and a height in px");
+      }
+      viewBox = ` viewBox="0 0 ${width} ${height}"`;
+    }
     const inner =
-      '<svg x="8" y="8" width="48" height="48" viewBox="0 0 64 64">' + iconSvg.slice(close + 1);
+      `<svg x="8" y="8" width="48" height="48"${viewBox}${attributes}>` + iconSvg.slice(close + 1);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${options.iconBackground}"/>${inner}</svg>`;
     return toPng(svg, size);
   }

@@ -1,6 +1,7 @@
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { inflateSync } from "node:zlib";
 import { build } from "vite-plus";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { landingCheckOptions, main } from "../src/cli.js";
@@ -407,7 +408,104 @@ describe("companionLanding", () => {
     expect(() => renderIcon("<?xml".repeat(100_000), 64, { padded: true })).toThrow("no <svg> tag");
     expect(performance.now() - start).toBeLessThan(1000);
   });
+
+  it("pads an icon on its own grid, with its root's attributes", () => {
+    const { renderIcon } = createRenderer({
+      ogDir: join(root, "og"),
+      fontFamily: "Fixture",
+      iconBackground: "#FFF8E7",
+    });
+    const xmlns = 'xmlns="http://www.w3.org/2000/svg"';
+    const pad = (icon: string) => renderIcon(icon, 64, { padded: true });
+    // Below this two renders are one picture: an edge pixel is antialiased a little differently through a nested
+    // <svg> (14 at most here), and a wrong picture is over 200 apart.
+    const same = 16;
+    /** What a padded icon must be: `drawing` (already inset: 48 px wide, 8 px in) on the background. */
+    const expected = (drawing: string) =>
+      renderIcon(
+        `<svg ${xmlns} viewBox="0 0 64 64"><rect width="64" height="64" fill="#FFF8E7"/>${drawing}</svg>`,
+        64,
+      );
+    const disc = expected('<circle cx="32" cy="32" r="18" fill="#F5B800"/>');
+    expect(apart(pad(readFileSync(join(root, "public/favicon.svg"), "utf8")), disc)).toBeLessThan(
+      same,
+    );
+
+    // The same disc on other grids: a viewBox of its own, a size without one (in px or bare), a size beside one.
+    const big = '<circle cx="256" cy="256" r="192" fill="#F5B800"/>';
+    for (const rootTag of [
+      `<svg ${xmlns} viewBox="0 0 512 512">`,
+      `<svg ${xmlns} width="512" height="512">`,
+      `<svg ${xmlns} width='512px' height='512px'>`,
+      `<svg ${xmlns} x="3" y="3" width="100" height="100" viewBox="0 0 512 512">`,
+    ]) {
+      expect(apart(pad(`${rootTag}${big}</svg>`), disc), rootTag).toBeLessThan(same);
+    }
+    // The root's presentation attributes stay (its stroke-width too, which ends in "width"), and its namespaces.
+    expect(
+      apart(
+        pad(
+          `<svg ${xmlns} viewBox="0 0 64 64" fill="none" stroke="#F5B800" stroke-width="4"><circle cx="32" cy="32" r="24"/></svg>`,
+        ),
+        expected('<circle cx="32" cy="32" r="18" fill="none" stroke="#F5B800" stroke-width="3"/>'),
+      ),
+    ).toBeLessThan(same);
+    expect(
+      apart(
+        pad(
+          `<svg ${xmlns} xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 64 64"><defs><circle id="disc" cx="32" cy="32" r="24" fill="#F5B800"/></defs><use xlink:href="#disc"/></svg>`,
+        ),
+        disc,
+      ),
+    ).toBeLessThan(same);
+    // An empty icon is the background alone.
+    expect(apart(pad(`<svg ${xmlns} viewBox="0 0 512 512"/>`), expected(""))).toBeLessThan(same);
+
+    // Without a viewBox the grid is the size, which must then be in px.
+    for (const rootTag of [`<svg ${xmlns}>`, `<svg ${xmlns} width="100%" height="100%">`]) {
+      expect(() => pad(`${rootTag}${big}</svg>`), rootTag).toThrow(
+        "The icon needs a viewBox, or a width and a height in px",
+      );
+    }
+  });
 });
+
+/** The RGBA bytes of an 8-bit RGBA PNG that isn't interlaced (what resvg writes). */
+function pixels(png: Buffer) {
+  expect([png.readUInt8(24), png.readUInt8(25), png.readUInt8(28)]).toEqual([8, 6, 0]);
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") {
+      chunks.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+    }
+  }
+  const raw = inflateSync(Buffer.concat(chunks));
+  const stride = width * 4;
+  const out = Buffer.alloc(stride * height);
+  for (let row = 0; row < height; row++) {
+    const filter = raw[row * (stride + 1)]!;
+    for (let i = 0; i < stride; i++) {
+      const left = i < 4 ? 0 : out[row * stride + i - 4]!;
+      const up = row ? out[(row - 1) * stride + i]! : 0;
+      const corner = row && i >= 4 ? out[(row - 1) * stride + i - 4]! : 0;
+      const [toLeft, toUp, toCorner] = [up - corner, left - corner, left + up - 2 * corner].map(
+        Math.abs,
+      ) as [number, number, number];
+      const paeth = toLeft <= toUp && toLeft <= toCorner ? left : toUp <= toCorner ? up : corner;
+      const predicted = [0, left, up, (left + up) >> 1, paeth][filter]!;
+      out[row * stride + i] = (raw[row * (stride + 1) + 1 + i]! + predicted) & 255;
+    }
+  }
+  return out;
+}
+
+/** How far apart two PNGs of one size are: the largest difference in any channel of any pixel. */
+function apart(one: Buffer, other: Buffer) {
+  const [a, b] = [pixels(one), pixels(other)];
+  expect(a.length).toBe(b.length);
+  return a.reduce((most, value, i) => Math.max(most, Math.abs(value - b[i]!)), 0);
+}
 
 describe("laching-landing check", () => {
   const scratch = mkdtempSync(join(tmpdir(), "landing-check-"));
