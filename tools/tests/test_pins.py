@@ -341,6 +341,54 @@ class BumpTests(PinsTestCase):
         self.assertEqual(git(self.root / "laching", "describe", "--tags"), "v0.6.0")
         self.assertEqual(git(self.root, "status", "--porcelain", "--untracked-files=no"), "", "nothing left to commit")
 
+    def test_bump_names_the_gitlink_when_the_submodule_is_at_the_tag_already_but_the_commit_isnt(self):
+        self.track()
+        # The submodule checked out at the tag by hand (or by a bump whose commit left the gitlink out): HEAD and the
+        # index still record v0.5.0, so the bump's commit has to carry the gitlink.
+        git(self.root / "laching", "checkout", "-q", "v0.6.0")
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  changed  laching → v0.6.0", out)
+        git(self.root, "add", "laching")  # staged, not committed: HEAD still differs
+        git(self.root, "restore", "--staged", "--worktree", "--", ":/", ":(exclude)laching")
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  changed  laching → v0.6.0", out)
+        git(self.root, "restore", "--worktree", "--", ":/", ":(exclude)laching")
+        git(self.root, "commit", "-q", "-m", "Laching 0.6.0, the gitlink alone")
+        git(self.root, "push", "-q", "origin", "main")
+        code, out = self.cli("bump", "0.6.0")  # the gitlink committed now: that line goes, the pins remain
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("laching → v0.6.0", out)
+        # Run again before its commit, a bump is refused for its own changes, and says so.
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 1, out)
+        self.assertIn("the app has uncommitted changes (", out)
+        self.assertIn("a bump's own too, run again before its commit", out)
+
+    def test_bump_leaves_out_the_submodule_by_its_literal_path(self):
+        self.track()
+        companion_json = self.root / "companion.json"
+        config = json.loads(companion_json.read_text("utf8"))
+        config["laching"]["path"] = "lach[i]ng"  # as a glob it matches `laching` too
+        companion_json.write_text(json.dumps(config, indent=2) + "\n", "utf8")
+        (self.root / "laching").rename(self.root / "lach[i]ng")
+        (self.root / "laching").write_text("a file of the app's\n", "utf8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "Laching under a bracketed name")
+        git(self.root, "push", "-q", "origin", "main")
+        (self.root / "laching").write_text("changed\n", "utf8")
+        before = self.files()
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 1, out)
+        self.assertIn("the app has uncommitted changes (laching)", out)
+        self.assertEqual(self.files(), before)
+        git(self.root, "restore", "laching")
+        git(self.root / "lach[i]ng", "checkout", "-q", "v0.6.0")  # at the tag already, the gitlink still at v0.5.0
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  changed  lach[i]ng → v0.6.0", out)
+
     def test_bump_without_origin_head_guesses_no_default_branch_between_main_and_master(self):
         self.track()
         git(self.root, "push", "-q", "origin", "main:master")  # a stale master next to main, say

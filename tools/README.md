@@ -125,8 +125,10 @@ them. Before it writes anything, `bump` refuses (exit 1, the app untouched) an a
 staged or not, and, once it has fetched the app's `origin`, a checkout that isn't level with origin's default branch
 (`origin/HEAD`, else `origin/main` or `origin/master` when only one of them is there): a feature branch, commits not
 pushed, or a branch behind. Untracked files stay out of it, and out of the commit: stage the paths it printed as
-changed. The Laching submodule stays out of it too, since the bump checks it out at the tag: a `git pull` that moved
-its gitlink and left its checkout behind is no reason to refuse. Bump on the default branch's tip or on a branch cut
+changed (the submodule's line, `laching → vX.Y.Z`, comes whenever the app's HEAD or index records another commit
+for it, even when its checkout was at the tag already). The Laching submodule stays out of the refusal too, since the
+bump checks it out at the tag: a `git pull` that moved its gitlink and left its checkout behind is no reason to refuse.
+Bump on the default branch's tip or on a branch cut
 from it (`laching-X.Y.Z`, for a pull request), commit `Laching X.Y.Z`, then merge the default branch into a feature
 branch that needs the release. An app outside Git moves as before, and one without an `origin` is checked for changes
 alone.

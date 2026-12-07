@@ -915,6 +915,8 @@ def bump(config: Config, version: str, wait: bool = True) -> int:
     tag = f"v{version}"
     unasked = _await_packages(_nuget_wanted(_pin_edits(config, version)), wait)
     moved = _move_submodule(config, submodule, tag) if fetched else []
+    if not moved and _gitlink_off(config, commit):  # at the tag already, but the app's commit doesn't say so
+        moved = [f"{rel(submodule, config.root)} → {tag}"]
     edited = _bump_pins(config, version)
     by_xcode = (_project_resolved(config) if xcode_resolves(config) and set(edited) & set(_swift_manifests(config))
                 else None)
@@ -967,19 +969,16 @@ def _bump_alone(config: Config) -> None:
     leaves the checkout behind a gitlink it moved), and the changes inside it are `_fetch_tag`'s. An app outside Git is
     let through, and one without an origin is checked for changes alone."""
     root = config.root
-    if git(root, "rev-parse", "--show-toplevel").returncode:
+    if (top := _app_top(config)) is None:
         return
-    pathspec, laching = [], config.path("laching.path")
-    where = rel(laching, root) if laching else "."
-    if where != "." and not where.startswith("..") and not Path(where).is_absolute():  # the submodule, in the app
-        pathspec = ["--", ":/", f":(exclude){where}"]
+    pathspec = ["--", ":/", f":(exclude,top,literal){inside}"] if (inside := _submodule_in_app(config, top)) else []
     status = git(root, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty", *pathspec)
     if status.returncode:
         raise PinError(f"couldn't read the app's git status:\n{_tail(status)}")
     if changed := [line[3:] for line in status.stdout.splitlines()]:
         shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
-        raise PinError(f"the app has uncommitted changes ({shown}), which the bump would mix with: commit or stash "
-                       "them first, so the bump is a commit of its own")
+        raise PinError(f"the app has uncommitted changes ({shown}), which the bump would mix with (a bump's own too, "
+                       "run again before its commit): commit or stash them first, so the bump is a commit of its own")
     if git(root, "remote", "get-url", "origin").returncode:
         return
     fetch = git(root, "fetch", "--quiet", "origin")
@@ -1000,13 +999,41 @@ def _bump_alone(config: Config) -> None:
     if not ahead and not behind:
         return
     branch = default.removeprefix("origin/")
-    where = git(root, "branch", "--show-current").stdout.strip() or "the detached HEAD"
+    current = git(root, "branch", "--show-current").stdout.strip() or "the detached HEAD"
     off = "; ".join([f"{ahead} commit{'s' * (ahead > 1)} {default} hasn't"] * bool(ahead)
                     + [f"{behind} commit{'s' * (behind > 1)} behind it"] * bool(behind))
-    raise PinError(f"{where} isn't level with {default} ({off}). A bump rewrites the same pin files every time, so "
+    raise PinError(f"{current} isn't level with {default} ({off}). A bump rewrites the same pin files every time, so "
                    f"two branches that each bump collide on all of them: bump on {branch}'s tip (`git switch {branch} "
                    f"&& git pull --ff-only`), or on a branch cut from it, as a commit of its own, then merge {branch} "
                    "into the feature branch")
+
+
+def _app_top(config: Config) -> Path | None:
+    """The top of the app's Git repository; None for an app outside Git."""
+    top = git(config.root, "rev-parse", "--show-toplevel")
+    return None if top.returncode else Path(top.stdout.strip())
+
+
+def _submodule_in_app(config: Config, top: Path) -> str | None:
+    """The Laching submodule's path from `top`, the app's repository's top, as Git names it there; None when it is
+    outside that repository (or `laching.path` is unset). Meant for a `:(top,literal)` pathspec or `HEAD:<path>`."""
+    laching = config.path("laching.path")
+    inside = rel(laching, top) if laching else "."
+    return None if inside == "." or inside.startswith("../") or inside == ".." or Path(inside).is_absolute() else inside
+
+
+def _gitlink_off(config: Config, commit: str) -> bool:
+    """Whether the app's HEAD or index records the Laching submodule at a commit other than `commit`, so the bump's
+    commit has to carry the gitlink even when the submodule's checkout was at the tag already (checked out by hand, or a
+    bump whose commit left it out). False for an app outside Git, a submodule outside its repository, and one the index
+    doesn't hold as a gitlink."""
+    if (top := _app_top(config)) is None or (inside := _submodule_in_app(config, top)) is None:
+        return False
+    index = git(config.root, "ls-files", "--stage", "--", f":(top,literal){inside}").stdout.split()
+    if len(index) < 2 or index[0] != "160000":
+        return False
+    head = git(config.root, "rev-parse", "-q", "--verify", f"HEAD:{inside}").stdout.strip()
+    return index[1] != commit or head != commit
 
 
 def _release_version(version: str) -> str:
