@@ -37,7 +37,8 @@ class CoveringTests(unittest.TestCase):
         self.assertEqual(covering.covering(["Tests/Fixtures/characters/fixture/body.svg"]), ["test_character"])
 
     def test_the_release_and_check_scripts_run_the_tests_that_run_them(self):
-        self.assertEqual(covering.covering(["scripts/release.sh", ".github/workflows/release.yml"]), ["test_release"])
+        self.assertEqual(covering.covering(["scripts/release.sh"]), ["test_release"])
+        self.assertEqual(covering.covering([".github/workflows/release.yml"]), ["test_release", "test_windows"])
         self.assertEqual(covering.covering(["scripts/verify.sh"]),
                          ["test_covering", "test_release", "test_scripts.LachingVerifyTests"])
         self.assertEqual(covering.covering(["scripts/fixture-art.sh"]), ["test_character"])
@@ -88,6 +89,26 @@ class CoveringTests(unittest.TestCase):
                 for name, paths in (("push", push), ("pull_request", pull_request)):
                     globs = re.findall(r'^      - "([^"]+)"$', paths, re.M)
                     self.assertTrue(any(fnmatchcase(path, glob) for glob in globs), f"tools.yml's {name} paths")
+
+    def test_every_repository_file_a_test_reads_outside_tools_is_mapped_to_it(self):
+        # A file outside tools/ that a test reads but COVERS leaves out runs no tools test when it alone changes: the
+        # previous test only sees the files already mapped. Read as `REPO / "a" / "b"` (or TOOLS.parent), and the
+        # workflows a test names when it reads the repository's .github/workflows.
+        named_only = {("test_hook", "scripts/verify.sh")}  # a path handed to validate.py's command(), never read
+        for test in sorted(HERE.glob("test_*.py")):
+            text, module = test.read_text("utf8"), test.stem
+            read = set()
+            for chain in re.findall(r'(?:\bREPO|\bTOOLS\.parent)((?:\s*/\s*"[^"]+")+)', text):
+                read.add("/".join(re.findall(r'"([^"]+)"', chain)))
+            if re.search(r'(?:\bREPO|\bTOOLS\.parent)\s*/\s*"\.github/workflows"', text):
+                read |= {f".github/workflows/{name}" for name in re.findall(r'"([\w-]+\.yml)"', text)}
+            for path in sorted(read):
+                if path.startswith("tools/") or not (REPO / path).is_file() or (module, path) in named_only:
+                    continue
+                with self.subTest(test=module, path=path):
+                    covers = covering.covering([path])
+                    self.assertIsNot(covers, covering.ALL, f"{path}: map it in covering.COVERS")
+                    self.assertIn(module, {name.split(".")[0] for name in covers}, f"{path}: COVERS names {covers}")
 
     def test_every_file_the_landing_tests_read_outside_the_kit_runs_them(self):
         # voice.test.ts reads the apps' beat from PhraseTiming.swift: a change to that file that neither verify.sh's

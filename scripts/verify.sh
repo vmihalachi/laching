@@ -55,12 +55,13 @@ dotnet='^dotnet/|^conformance/|^Tests/LachingCompanionTests/Resources/|^Tests/La
 kotlin='^kotlin/'
 # release.sh, verify.sh and release.yml are what test_release runs (verify.sh test_scripts too), and the packages'
 # READMEs and the build files that pack them what it reads; fixture-art.sh is what the fixture art check runs. The
-# Windows workflows are what test_windows runs or reads, laching.json what test_conform reads, and .githooks/ what
+# Windows workflows, dotnet.yml and web.yml are what test_windows runs or reads, macos-app.yml what test_ci_macos reads,
+# laching.json what test_conform reads, .claude/hooks/validate.py what test_hook loads, and .githooks/ what
 # test_githooks commits through. tools.yml's paths list the same files, and test_covering reads both, so tools.yml
 # itself is here too.
 tools='^tools/|^Tests/Fixtures/|^scripts/(release|verify|fixture-art)\.sh$|^\.github/workflows/release\.yml$'
-tools+='|^\.github/hooks/laching\.json$|^\.githooks/'
-tools+='|^\.github/workflows/(tools|windows-(app|release|core))\.yml$'
+tools+='|^\.github/hooks/laching\.json$|^\.githooks/|^\.claude/hooks/validate\.py$'
+tools+='|^\.github/workflows/(tools|windows-(app|release|core)|dotnet|web|macos-app)\.yml$'
 tools+='|^(dotnet|web)/(README\.md|Directory\.Build\.targets)$'
 # PhraseTiming.swift is what the kit's voice test reads the apps' beat from (test_covering checks the files its tests
 # read are all here, and in tools.yml's paths).

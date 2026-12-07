@@ -83,13 +83,19 @@ COVERS: dict[str, tuple[str, ...]] = {
     "scripts/release.sh": ("test_release",),
     "scripts/verify.sh": ("test_covering", "test_release", "test_scripts.LachingVerifyTests"),
     "scripts/fixture-art.sh": ("test_character",),
-    ".github/workflows/release.yml": ("test_release",),
+    ".github/workflows/release.yml": ("test_release", "test_windows"),  # test_windows reads its SDK check
     ".github/workflows/tools.yml": ("test_covering",),  # whose paths test_covering checks against COVERS
     ".github/hooks/laching.json": ("test_conform",),  # under the tool events' names conform asks of an app
     # The reusable Windows workflows, whose steps test_windows runs (ci-package.ps1's) or reads (the SDK check).
     ".github/workflows/windows-app.yml": ("test_windows",),
     ".github/workflows/windows-release.yml": ("test_windows",),
     ".github/workflows/windows-core.yml": ("test_ci_windows_core", "test_windows"),
+    # Laching's own workflows whose SDK check test_windows reads, and the reusable Mac workflow test_ci_macos reads.
+    ".github/workflows/dotnet.yml": ("test_windows",),
+    ".github/workflows/web.yml": ("test_windows",),
+    ".github/workflows/macos-app.yml": ("test_ci_macos",),
+    # Laching's own Stop hook, which test_hook loads.
+    ".claude/hooks/validate.py": ("test_hook",),
     # Laching's own pre-commit hook, which test_githooks commits through.
     ".githooks/*": ("test_githooks",),
     # The packages' READMEs and the build files that pack them: test_release checks that every link is absolute.
