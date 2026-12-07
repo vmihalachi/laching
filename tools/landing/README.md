@@ -59,6 +59,62 @@ themselves. `pages` adds hand-written pages beyond the legal ones (a comparison,
 lists, with canonical, hreflang and sitemap entries among those languages only. `csp.mediaSrc` allows recorded audio,
 `headers` adds `_headers` rules, `extraPlugins` runs the app's own plugins between the hosting and social-asset ones.
 
+## Recorded voices
+
+`createVoices(voiceDir)` reads a character's recordings for the page: the `manifest.json` that `tools/voice.py` writes
+and the clips beside it (`<language>/<voice>/<clip id>.m4a`). It changes no page by itself: the app's `placeholders`
+ask it for what the page's script plays, and its `plugin()` publishes the clips that were asked for.
+
+```ts
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { companionLanding, createVoices, scriptJson, snapshotVoices } from "@laching/landing";
+
+const appVoices = resolve(__dirname, "../voices/Voice"); // the app's voice folder, when the app is around
+const voiceDir = resolve(__dirname, "app-data/voice"); // the landing's committed snapshot
+// Inside the app's repository the snapshot is rewritten from the app's voice folder; on its own the landing builds
+// from the committed one.
+if (existsSync(appVoices))
+  snapshotVoices({ source: appVoices, out: voiceDir, clipIds: ["hello", "knock"] });
+const voices = createVoices(voiceDir);
+
+const landing = companionLanding({
+  // …
+  placeholders: (key, language, locale) =>
+    key === "runtimeJson"
+      ? scriptJson({
+          ...locale.runtime,
+          hello: voices.clips(language.code, "hello"), // { <voice>: { audio, duration, mouth } }
+          knock: voices.parts(language.code, "knock"), // { <voice>: [setup, punchline] }
+          voices: voices.voices(language.code), // the default first
+          mouthFPS: voices.mouthFPS,
+          partBeat: voices.partBeat,
+        })
+      : undefined,
+  csp: { mediaSrc: "'self'" },
+  extraPlugins: [voices.plugin()],
+});
+```
+
+- `voices(language)` lists the language's voices, its default first and the others by id, and nothing for a language
+  the manifest doesn't have. `clips` and `parts` then return `undefined`, so a page in that language is silent. The
+  app's testing or shipping status doesn't apply: a language in the manifest gets every one of its voices.
+- `clips(language, id)` is one clip id in every voice: `audio` (a content-hashed path under `/assets/voice/`),
+  `duration` in seconds and `mouth`, one level from 0 to 3 per 1/`mouthFPS` s.
+- `parts(language, id)` is a phrase in every voice as the clips it is said in, in order: the one clip `<id>` for a
+  line, or `<id>.1`, `<id>.2`, … for a joke recorded in parts. The page plays one part, waits `partBeat` seconds with
+  the mouth shut (1.2, the apps' `PhraseTiming.partBeat`, also exported as `voicePartBeat`) and plays the next.
+- A clip that was asked for and isn't recorded fails the build, as do a joke with one part and voices that disagree
+  on a phrase's parts.
+- `plugin()` writes the clips the pages asked for into the build and serves them in dev; a page fetches a clip only
+  when the character says that line. Recorded audio needs `csp.mediaSrc`.
+
+`snapshotVoices({ source, out, clipIds })` is for a landing in its own repository, which builds without the app around
+it: it keeps in `out` the manifest cut to `clipIds` (a clip id, or a phrase with its parts) and those clips, writes a
+file only when its bytes change and removes every other file under `out`, so it refuses a folder that has files but no
+`manifest.json`, and one that overlaps `source`. The page's words (the app's String Catalog) stay the app's to
+snapshot.
+
 ## Checking the built site
 
 `laching-landing check [dist] [--config vite.config.ts]` reads the landing's Vite config (the one in the current folder

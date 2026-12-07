@@ -58,6 +58,13 @@ export {
   type OgCopy,
   type OgOptions,
 } from "./og.js";
+export {
+  createVoices,
+  snapshotVoices,
+  voicePartBeat,
+  type VoiceClip,
+  type Voices,
+} from "./voice.js";
 
 export interface CompanionLandingOptions<L extends Language = Language> {
   /** The landing's folder (`__dirname` in its `vite.config.ts`). */
@@ -132,7 +139,7 @@ export interface CompanionLandingOptions<L extends Language = Language> {
   csp?: { mediaSrc?: string };
   /** More `_headers` rules, after the global ones and `/assets/*`. */
   headers?: [path: string, headers: string[]][];
-  /** The app's own plugins (a voice plugin), between the hosting and social-asset ones. */
+  /** The app's own plugins (`createVoices(…).plugin()`), between the hosting and social-asset ones. */
   extraPlugins?: Plugin[];
 }
 
