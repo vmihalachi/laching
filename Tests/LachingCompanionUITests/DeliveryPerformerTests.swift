@@ -113,6 +113,28 @@
             XCTAssertTrue(timers.isEmpty)
         }
 
+        func testAChimeOnlyLinePlaysTheBlip() {
+            let speaker = FakeSpeaker()
+            let chime = FakeChime()
+            let performer = performer(speaker: speaker, chime: chime)
+            performer.blipSound = "blip"
+            performer.perform(delivery("general-a1", speak: false, chime: true), settings: settings, voice: nil)
+            XCTAssertEqual(chime.played, ["blip"])
+            XCTAssertTrue(speaker.spoken.isEmpty)
+            XCTAssertEqual(bubbles, ["Fixture line, general, flavor a, weight 1 [phrase.general-a1]"])
+            XCTAssertTrue(events.isEmpty, "nothing is spoken")
+        }
+
+        func testAChimeOnlyJokePlaysTheBlipOnce() {
+            let chime = FakeChime()
+            let performer = performer(speaker: FakeSpeaker(), chime: chime)
+            performer.blipSound = "blip"
+            performer.perform(delivery("joke-1", speak: false, chime: true), settings: settings, voice: nil)
+            runTimer()
+            XCTAssertEqual(bubbles, [setup, punchline])
+            XCTAssertEqual(chime.played, ["blip"], "with the setup, not again with the punchline")
+        }
+
         func testATunePlaysOnTheChimeWithItsBubble() {
             let speaker = FakeSpeaker()
             let chime = FakeChime()
@@ -169,6 +191,17 @@
             performer.perform(delivery("joke-1"), settings: settings, voice: "male")
             XCTAssertTrue(speaker.spoken.isEmpty)
             XCTAssertEqual(bubbles, [setup], "shown, not said")
+        }
+
+        func testAnUnsaidLineStillPlaysTheBlip() throws {
+            let speaker = FakeSpeaker()
+            let chime = FakeChime()
+            let performer = performer(speaker: speaker, chime: chime, voices: try voices(["joke-1.1": setup]))
+            performer.blipSound = "blip"
+            performer.perform(delivery("general-a1", chime: true), settings: settings, voice: "male")
+            XCTAssertEqual(chime.played, ["blip"])
+            XCTAssertTrue(speaker.spoken.isEmpty)
+            XCTAssertEqual(bubbles, ["Fixture line, general, flavor a, weight 1 [phrase.general-a1]"], "shown, not said")
         }
 
         func testTheFallbackSaysAMissingPartWithTheSystemVoice() throws {
