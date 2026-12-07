@@ -218,6 +218,54 @@ public sealed class CompanionSettingsTests
     }
 
     [Fact]
+    public void AnUnreadableDesktopPositionMeansTheAppsDefault()
+    {
+        var store = new InMemorySettingsStore();
+        store.SetIntegers(SettingsKeys.DesktopPosition, [12]);
+        var settings = new CompanionSettings(store, Fixture.Defaults with { DesktopPosition = new DesktopPosition(5, 6) });
+        Assert.Equal(new DesktopPosition(5, 6), settings.DesktopPosition);
+    }
+
+    [Theory]
+    [InlineData(1e18)]
+    [InlineData(-1e18)]
+    [InlineData(1.8e12)] // a moment written in milliseconds
+    [InlineData(253402300800.0)] // one second past the year 9999
+    [InlineData(-62135596801.0)] // one second before the year 1
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(double.NaN)]
+    public void AShushMomentOutOfRangeMeansTheDefault(double stored)
+    {
+        var store = new InMemorySettingsStore();
+        store.SetDouble(SettingsKeys.ShushedUntil, stored);
+        Assert.Null(Make(store).ShushedUntil);
+        var later = DateTimeOffset.UnixEpoch.AddSeconds(86400);
+        Assert.Equal(later, new CompanionSettings(store, Fixture.Defaults with { ShushedUntil = later }).ShushedUntil);
+    }
+
+    [Theory]
+    [InlineData(-62135596800.0)] // the first moment of the year 1
+    [InlineData(0.0)]
+    [InlineData(253402300799.0)] // the last second of the year 9999
+    public void AShushMomentInRangeIsRead(double stored)
+    {
+        var store = new InMemorySettingsStore();
+        store.SetDouble(SettingsKeys.ShushedUntil, stored);
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(stored), Make(store).ShushedUntil);
+        store.SetDouble(SettingsKeys.ShushedUntil, Math.BitDecrement(253402300800.0));
+        Assert.NotNull(Make(store).ShushedUntil);
+    }
+
+    [Fact]
+    public void AShushUntilTheLastMomentStillOpensTheNextLaunch()
+    {
+        var store = new InMemorySettingsStore();
+        Make(store).ShushedUntil = DateTimeOffset.MaxValue; // stored as 253402300800: the seconds round up past the range
+        Assert.Null(Make(store).ShushedUntil);
+    }
+
+    [Fact]
     public void MannersMirrorTheSettings()
     {
         var settings = Make(new InMemorySettingsStore());

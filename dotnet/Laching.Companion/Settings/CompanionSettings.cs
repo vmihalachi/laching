@@ -88,10 +88,14 @@ public class CompanionSettings : INotifyPropertyChanged
             : defaults.MutedPhraseIDs;
         appearance = Appearances.Parse(store.GetString(SettingsKeys.Appearance)) ?? defaults.Appearance;
         skin = store.GetString(SettingsKeys.Skin) is { Length: > 0 } skinName ? new SkinId(skinName) : defaults.Skin;
-        shushedUntil = store.GetDouble(SettingsKeys.ShushedUntil) is { } seconds ? DateTimeOffset.UnixEpoch.AddSeconds(seconds) : defaults.ShushedUntil;
+        shushedUntil = store.GetDouble(SettingsKeys.ShushedUntil) is { } seconds && DecodeMoment(seconds) is { } moment
+            ? moment
+            : defaults.ShushedUntil;
         showOnDesktop = store.GetBool(SettingsKeys.ShowOnDesktop) ?? defaults.ShowOnDesktop;
         desktopSize = DesktopSizes.Parse(store.GetString(SettingsKeys.DesktopSize)) ?? defaults.DesktopSize;
-        desktopPosition = store.GetIntegers(SettingsKeys.DesktopPosition) is { } spot ? DecodePosition(spot) : defaults.DesktopPosition;
+        desktopPosition = store.GetIntegers(SettingsKeys.DesktopPosition) is { } spot && DecodePosition(spot) is { } position
+            ? position
+            : defaults.DesktopPosition;
         hasCompletedOnboarding = store.GetBool(SettingsKeys.HasCompletedOnboarding) ?? defaults.HasCompletedOnboarding;
     }
 
@@ -321,6 +325,19 @@ public class CompanionSettings : INotifyPropertyChanged
         else
             Store.Remove(key);
     }
+
+    /// <summary>
+    /// Unix seconds as a moment. Swift's <c>Date</c> holds any number; a <see cref="DateTimeOffset"/> only the years 1 to
+    /// 9999, so a number outside them (or not a number) is unreadable and falls back to the default, where converting
+    /// it would throw. <see cref="DateTimeOffset.MaxValue"/> itself is stored a fraction past the range, so it is
+    /// dropped too: "until I say" is a far year, never the last moment.
+    /// </summary>
+    internal static DateTimeOffset? DecodeMoment(double seconds) =>
+        seconds >= FirstSecond && seconds < EndSecond ? DateTimeOffset.UnixEpoch.AddSeconds(seconds) : null;
+
+    /// <summary>The first second a <see cref="DateTimeOffset"/> holds, and the first one past its last, as Unix seconds.</summary>
+    private const double FirstSecond = -62_135_596_800;
+    private const double EndSecond = 253_402_300_800;
 
     /// <summary><c>[x, y]</c>; anything else is unreadable and falls back to the default spot.</summary>
     internal static DesktopPosition? DecodePosition(IReadOnlyList<int> values) =>
