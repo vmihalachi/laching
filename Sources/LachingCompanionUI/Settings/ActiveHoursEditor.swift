@@ -64,13 +64,14 @@
         }
 
         /// A minute of the day (`activeStartMinute`, `activeEndMinute`) as a date at that time, for a time picker: on a fixed
-        /// day (`fullClockDay`), never today.
+        /// day (`fullClockDay`), never today. The end of the day (24:00, 1440) shows as its last minute, 23:59, which the
+        /// picker saves as 1439 only when the user moves it, as on Windows.
         public static func minuteBinding(
             _ settings: CompanionSettings, _ key: ReferenceWritableKeyPath<CompanionSettings, Int>, calendar: Calendar = .current
         ) -> Binding<Date> {
             Binding(
                 get: {
-                    let minute = settings[keyPath: key]
+                    let minute = min(max(settings[keyPath: key], 0), 24 * 60 - 1)
                     return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: fullClockDay) ?? fullClockDay
                 },
                 set: { date in
