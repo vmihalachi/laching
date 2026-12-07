@@ -14,6 +14,6 @@ public sealed class PackageTests
     public void RequiresWindows11()
     {
         var supported = typeof(SingleInstance).Assembly.GetCustomAttribute<SupportedOSPlatformAttribute>();
-        Assert.Equal("Windows10.0.22000.0-throwaway-332", supported?.PlatformName);
+        Assert.Equal("Windows10.0.22000.0", supported?.PlatformName);
     }
 }
