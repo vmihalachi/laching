@@ -28,7 +28,8 @@ internal sealed class FixtureModel(
     IChimePlaying chime,
     ICompanionNotifying notifier,
     SignalHub signals,
-    PurchaseStore purchases)
+    PurchaseStore purchases,
+    TimeZoneInfo? timeZone = null)
     : CompanionAppModel<FixtureWindow, CompanionSettings>(
         settings,
         bank,
@@ -38,7 +39,7 @@ internal sealed class FixtureModel(
         clock,
         idle,
         busy,
-        TimeZoneInfo.Utc,
+        timeZone ?? TimeZoneInfo.Utc,
         speaker,
         chime,
         notifier,

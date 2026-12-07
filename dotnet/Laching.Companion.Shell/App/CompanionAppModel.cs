@@ -88,10 +88,15 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     private string? desktopBubble;
     private BubbleCountdown? desktopCountdown;
     private DateTimeOffset? desktopHiddenUntil;
+    private bool followsSystemZone;
+    private DateTimeOffset lastZoneCheck;
 
     /// <param name="timeZone">
     /// The user's time zone: the day the scheduler counts, the hour the lines are picked for and the times the status
-    /// shows. Once launched, the model follows the system's changes to it (<see cref="TimeZoneChanged"/>).
+    /// shows. Once launched, the model follows the system's changes to it (<see cref="TimeZoneChanged"/>): a change the
+    /// host reports always moves it to the system's zone; the tick's own check, at most once a minute, moves it only while
+    /// its zone is the system's (this one, or one <see cref="TimeZoneChanged"/> set), so a model given another zone keeps
+    /// it until the host reports a change.
     /// </param>
     /// <param name="seed">The coordinator's seed (tests pass one; null picks one at random).</param>
     protected CompanionAppModel(
@@ -118,6 +123,8 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         this.host = host;
         this.clock = clock;
         TimeZone = timeZone;
+        followsSystemZone = timeZone.Id == TimeZoneInfo.Local.Id;
+        lastZoneCheck = clock.Now;
         Voices = voices;
         Chime = chime;
         Notifier = notifier;
@@ -329,9 +336,13 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
 
     // Ticks and deliveries
 
-    /// <summary>Every 20 s: the scheduler decides, the rules judge, and a line is delivered or not.</summary>
+    /// <summary>
+    /// Every 20 s: the system's zone is checked (at most once a minute), the scheduler decides, the rules judge, and a
+    /// line is delivered or not.
+    /// </summary>
     public void Tick()
     {
+        FollowSystemZone();
         var snapshot = Signals.Snapshot();
         if (Coordinator.Tick(snapshot) is { } delivery)
             Perform(delivery);
@@ -663,7 +674,9 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     /// The system's time zone or clock changed: moves <see cref="TimeZone"/> and the coordinator's zone (the scheduler's
     /// day, the dayparts, the weekday lines) to <paramref name="zone"/>, or to the system's zone read afresh when it is
     /// null, and redraws the status, the desktop and the "back at" line. A launched model calls it itself when the host
-    /// reports a change (<see cref="ICompanionHost{TWindow}.ObserveTimeChanges"/>); call it on the UI thread.
+    /// reports a change (<see cref="ICompanionHost{TWindow}.ObserveTimeChanges"/>) and when its tick finds the system's
+    /// zone moved; call it on the UI thread. A zone other than the system's stops the tick's check until the next call
+    /// that sets the system's.
     /// </summary>
     public void TimeZoneChanged(TimeZoneInfo? zone = null)
     {
@@ -675,9 +688,28 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         }
         TimeZone = zone;
         Coordinator.TimeZone = zone;
+        followsSystemZone = zone.Id == TimeZoneInfo.Local.Id;
         OnPropertyChanged(nameof(TimeZone));
         OnPropertyChanged(nameof(DesktopBackLine));
         RefreshStatus();
+    }
+
+    /// <summary>
+    /// The safety net for a change of zone the host never reported (Windows may not broadcast WM_TIMECHANGE for one made
+    /// automatically): while the model's zone is the system's, the system's is read afresh at most once a minute, since
+    /// <see cref="TimeZoneInfo.ClearCachedData"/> drops every cached zone, and the model moves when its id differs.
+    /// </summary>
+    private void FollowSystemZone()
+    {
+        var now = clock.Now;
+        // A clock set back counts as due, so the check never waits out the jump.
+        if (!followsSystemZone || (now - lastZoneCheck < TimeSpan.FromMinutes(1) && now >= lastZoneCheck))
+            return;
+        lastZoneCheck = now;
+        TimeZoneInfo.ClearCachedData();
+        var system = TimeZoneInfo.Local;
+        if (system.Id != TimeZone.Id)
+            TimeZoneChanged(system);
     }
 
     public void RefreshStatus(Snapshot? snapshot = null)

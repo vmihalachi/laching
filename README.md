@@ -116,8 +116,9 @@ The package ships no strings, product ids or window lists: the app passes them i
   Catalog (`phrase.<id>`) supplies the words on screen.
 - **Windows.** In `Laching.Windows`: `TrayIconHost`, `AppNotifier<TAction>`, `StartupService(taskId)`, `LocalSettingsStore`,
   `SingleInstance.Claim(key)`, `WavPlayer`, and the signals `PowerSource`, `OutputMute`, `AppearanceWatcher`,
-  `SessionLockWatcher`. String lookup is `Loc` (`Loc.Configure("Resources")`, `Loc.UseLanguage(...)` at launch) and
-  `Formats.Configure(new FormatKeys(...))` names the six catalog keys the formatters need.
+  `SessionLockWatcher`, `TimeChangeWatcher`. String lookup is `Loc` (`Loc.Configure("Resources")`,
+  `Loc.UseLanguage(...)` at launch) and `Formats.Configure(new FormatKeys(...))` names the six catalog keys the
+  formatters need.
 
 ## A companion app on Windows
 
