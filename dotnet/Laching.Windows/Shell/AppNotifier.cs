@@ -76,7 +76,7 @@ public static class AppNotifier
     internal static bool IsClick(ExtendedActivationKind kind) => kind == ExtendedActivationKind.AppNotification;
 
     /// <summary>
-    /// The notification's XML, in <c>AppNotificationBuilder</c>'s shape but escaped throughout: Windows App SDK 2.5's
+    /// The notification's XML, in <c>AppNotificationBuilder</c>'s shape but escaped throughout: Windows App SDK's
     /// <c>AppNotificationButton</c> writes its title into the XML as it is, so one with an apostrophe ("Shh per
     /// un'ora"), an ampersand or a <c>&lt;</c> made the notification unbuildable.
     /// </summary>

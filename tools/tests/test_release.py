@@ -18,7 +18,7 @@ from support import NO_SHEBANG, REPO, WINDOWS
 WORKFLOW = REPO / ".github/workflows/release.yml"
 COPIED = ("scripts/release.sh", "scripts/verify.sh", "Sources/LachingCore/Laching.swift", "kotlin/gradle.properties",
           "README.md", "site/index.html", "dotnet/Directory.Build.props", "dotnet/Directory.Build.targets", "web/Directory.Build.props",
-          "web/Directory.Build.targets", "web/Directory.Packages.props", "tools/landing/package.json")
+          "web/Directory.Build.targets", "web/Directory.Packages.props", "tools/landing/package.json", "tools/verify-lib.sh")
 # gh api repos/…/commits/<sha>/pulls --jq …: the lines the --jq makes, from $FAKE_PULLS/<sha> ("number<tab>labels");
 # "Bad credentials" without that folder, and GitHub's empty answer as many times as $FAKE_PULLS/<sha>.empty says.
 # `gh workflow run` is logged, and so is `sleep` (which waits for nothing).
@@ -39,9 +39,8 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name)
         self.root = self.tmp / "laching"
-        # The version files, the projects and the tools' shell scripts (which verify.sh may source).
-        for file in [*(REPO / name for name in COPIED), *(REPO / "dotnet").glob("*/*.csproj"), *(REPO / "web/src").glob("*/*.csproj"),
-                     *(REPO / "tools").glob("*.sh")]:
+        # The version files, every project under dotnet/ and web/src/, and verify-lib.sh, which verify.sh sources.
+        for file in [*(REPO / name for name in COPIED), *(REPO / "dotnet").glob("*/*.csproj"), *(REPO / "web/src").glob("*/*.csproj")]:
             (self.root / file.relative_to(REPO)).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(file, self.root / file.relative_to(REPO))
         # Whatever this repository's release, the copy is at 0.13.0, NuGet and the web packages with it.

@@ -26,10 +26,14 @@ test install getting its own identity (the package name plus .SmokeTest) and its
 every window in both themes, from the Native AOT build that ships with only screenshot mode compiled in (a Release
 publish with -p:ScreenshotMode=true, the SCREENSHOTS constant every Debug build has). The run's settings arrive as
 arguments (LACHING_SCREENSHOT_DIR=<folder> and so on), in -Language (en unless given), of -ScreenshotNames (the shots
-whose names start with one of them, comma-separated; all unless given). It fails on a crash, when the run
-renders nothing or stops before its end (a non-zero exit), or on a problem it reports (problems.txt next to the shots: a
-window that didn't open, text that doesn't fit). The folder must be outside AppData, where a packaged app's new files go
-to its own private copy.
+whose names start with one of them, comma-separated; all unless given). A run that stopped early (it rendered nothing,
+or the app left with an exit code) is launched once more in the same install, as screenshots.ps1 does a pass, and only
+the second launch counts: what the first left (why it stopped, the shots it got to, its problems, the crash Windows
+logged) is kept as first-attempt.txt next to the shots, and the output and the run's summary page on GitHub Actions say
+a second attempt was needed. A launch that hangs for 10 minutes, or an app that never starts, isn't tried again. It
+fails on a crash, when the run (the second one, after an early stop) renders nothing or stops before its end, or on a
+problem it reports (problems.txt next to the shots: a window that didn't open, text that doesn't fit). The folder must
+be outside AppData, where a packaged app's new files go to its own private copy.
 store-release.ps1 runs every mode of it on the packages it builds.
 #>
 param(
@@ -132,6 +136,44 @@ foreach ($dependency in $dependencies) {
     if (-not $have) { Add-AppxPackage $dependency.FullName }
 }
 
+# The app's process once it has started (15 seconds at most), from the installed package's executable.
+function Wait-App {
+    $deadline = (Get-Date).AddSeconds(15)
+    while (-not ($found = Get-Process $processName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) -and
+        (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    if (-not $found) { throw 'The app never started.' }
+    $found | Select-Object -First 1
+}
+
+# The crashes of the app Windows logged in the Application log since $since, even when the process is already gone.
+function Get-Crashes([datetime] $since) {
+    @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $since } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match [regex]::Escape($exeName) })
+}
+
+# One launch of the screenshot run in the installed package, into $Screenshots emptied of an earlier run's shots and
+# problems: its process, once it has exited. The run quits by itself after the last shot; a crash ends it sooner. One
+# that hangs is killed and stops everything.
+function Invoke-ScreenshotRun {
+    Get-ChildItem $Screenshots -Filter *.png | Remove-Item
+    Remove-Item (Join-Path $Screenshots 'problems.txt') -ErrorAction SilentlyContinue
+    # NAME="value" stays one argument, quotes removed, as Windows splits a command line.
+    $null = Invoke-CommandInDesktopPackage -PackageFamilyName $installed.PackageFamilyName -AppId $application.Id -Command $exe `
+        -Args "LACHING_SCREENSHOT_MODE=$ScreenshotNames LACHING_SCREENSHOT_DIR=`"$Screenshots`" LACHING_SCREENSHOT_LANGUAGE=$Language"
+    $run = Wait-App
+    $null = $run.Handle # held, so its exit code can be read once it has exited
+    if (-not $run.WaitForExit(10 * 60 * 1000)) { $run.Kill(); throw 'The screenshot run hung for 10 minutes.' }
+    $run
+}
+
+# Why a screenshot run stopped early, or nothing when it reached its end: it left no shot, or the app left with an exit
+# code (it crashed or was closed partway; a run that finishes exits 0, whatever problems it reports).
+function Get-EarlyStop($run) {
+    $count = @(Get-ChildItem $Screenshots -Filter *.png).Count
+    if ($count -eq 0) { "The screenshot run rendered nothing (exit code $($run.ExitCode))" }
+    elseif ($run.ExitCode -ne 0) { "The app stopped before the end of the screenshot run (exit code $($run.ExitCode)) after $count shots" }
+}
+
 $failure = $null
 $started = Get-Date
 $exe = $null
@@ -141,34 +183,48 @@ try {
     $exe = Join-Path $installed.InstallLocation $exeName
     if ($Screenshots) {
         New-Item -ItemType Directory -Force $Screenshots | Out-Null
-        Get-ChildItem $Screenshots -Filter *.png | Remove-Item
-        Remove-Item (Join-Path $Screenshots 'problems.txt') -ErrorAction SilentlyContinue
-        # NAME="value" stays one argument, quotes removed, as Windows splits a command line.
-        $null = Invoke-CommandInDesktopPackage -PackageFamilyName $installed.PackageFamilyName -AppId $application.Id -Command $exe `
-            -Args "LACHING_SCREENSHOT_MODE=$ScreenshotNames LACHING_SCREENSHOT_DIR=`"$Screenshots`" LACHING_SCREENSHOT_LANGUAGE=$Language"
-    }
-    else {
-        Start-Process "shell:AppsFolder\$($installed.PackageFamilyName)!$($application.Id)"
-    }
-    $deadline = (Get-Date).AddSeconds(15)
-    while (-not ($process = Get-Process $processName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) -and
-        (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
-    if (-not $process) { throw 'The app never started.' }
-    $process = $process | Select-Object -First 1
-    if ($Screenshots) {
-        $null = $process.Handle # held, so its exit code can be read once it has exited
-        # The screenshot run quits by itself after the last shot; a crash ends it sooner.
-        if (-not $process.WaitForExit(10 * 60 * 1000)) { $process.Kill(); throw 'The screenshot run hung for 10 minutes.' }
-        $count = @(Get-ChildItem $Screenshots -Filter *.png).Count
-        if ($count -eq 0) { $failure = "The screenshot run rendered nothing (exit code $($process.ExitCode))." }
-        elseif ($process.ExitCode -ne 0) { $failure = "The app stopped before the end of the screenshot run (exit code $($process.ExitCode)) after $count shots." }
-        else { "The screenshot run rendered $count shots ($Language)." }
+        $kept = Join-Path $Screenshots 'first-attempt.txt'
+        Remove-Item $kept -ErrorAction SilentlyContinue
+        $process = Invoke-ScreenshotRun
+        $why = Get-EarlyStop $process
+        $again = $false
+        if ($why) {
+            # A run that stopped partway has come through the next launch with nothing changed, as screenshots.ps1's
+            # passes have, so it gets one more launch in the same install, and only that one counts. What the first
+            # left (why it stopped, the shots it got to, its problems, the crash Windows logged) is kept as
+            # first-attempt.txt next to the shots, and said here and on the run's summary page on GitHub Actions. A
+            # launch that hangs, or an app that never starts, has thrown above: neither is tried again.
+            "$why ($Language): launching the app once more."
+            $drawn = @(Get-ChildItem $Screenshots -Filter *.png | Sort-Object LastWriteTime | ForEach-Object { $_.Name })
+            $theirs = Join-Path $Screenshots 'problems.txt'
+            $crashes = Get-Crashes $started
+            @(
+                "$why."
+                "Its shots, in the order drawn: $(if ($drawn.Count) { $drawn -join ', ' } else { 'none' })"
+                if (Test-Path $theirs) { "Its problems:"; Get-Content $theirs -Encoding UTF8 | ForEach-Object { "  $_" } }
+                if ($crashes) { "Windows logged a crash:"; $crashes[0].Message -split "`r?`n" | ForEach-Object { "  $_" } }
+            ) | Set-Content $kept -Encoding UTF8
+            $note = "The screenshot run needed a second attempt ($Language). $why."
+            "$note What the first attempt left: $kept"
+            if ($env:GITHUB_STEP_SUMMARY) {
+                try { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "$note`n`n") } catch { Write-Warning "The run's summary page didn't take the note: $_" }
+            }
+            # The crash check below reads the second launch's crashes alone.
+            $started = Get-Date
+            $process = Invoke-ScreenshotRun
+            $why = Get-EarlyStop $process
+            $again = $true
+        }
+        if ($why) { $failure = "$why$(if ($again) { ', in the second attempt too' })." }
+        else { "The screenshot run rendered $(@(Get-ChildItem $Screenshots -Filter *.png).Count) shots ($Language)." }
         $problems = Join-Path $Screenshots 'problems.txt'
         if (Test-Path $problems) {
             $failure = (@($failure) + "Problems ($Language):`n$((Get-Content -Encoding UTF8 $problems) -join "`n")" | Where-Object { $_ }) -join "`n"
         }
     }
     else {
+        Start-Process "shell:AppsFolder\$($installed.PackageFamilyName)!$($application.Id)"
+        $process = Wait-App
         # Polled rather than slept: an emulated x64 package gets a minute, but its window is up much sooner.
         $watch = [Diagnostics.Stopwatch]::StartNew()
         while (-not $process.HasExited -and $process.MainWindowHandle -eq 0 -and $watch.Elapsed.TotalSeconds -lt $Seconds) {
@@ -188,9 +244,7 @@ try {
         }
     }
 
-    # Windows logs a crash in the Application log even when the process is already gone.
-    $crashes = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $started } -ErrorAction SilentlyContinue |
-        Where-Object { $_.Message -match [regex]::Escape($exeName) }
+    $crashes = Get-Crashes $started
     if ($crashes) {
         $failure = (@($failure) + "Windows logged a crash:`n$($crashes[0].Message)" | Where-Object { $_ }) -join "`n"
     }

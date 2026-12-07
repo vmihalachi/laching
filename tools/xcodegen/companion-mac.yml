@@ -1,0 +1,129 @@
+# Laching's part of a companion app's Mac project (XcodeGen): the project's options and build settings, and the app,
+# test and scheme templates every companion app writes the same way. The app's spec includes it with paths relative to
+# itself and keeps what is its own: the project's name and bundle ID prefix, the packages (Laching at its pin, the
+# core), its targets' other sources and dependencies, Info.plist keys, bundle IDs, display names and team, and its
+# scheme's StoreKit file. tools/README.md, *The Mac project*, shows a spec that uses it.
+#
+#   include:
+#     - path: ../laching/tools/xcodegen/companion-mac.yml   # from mac.dir to laching.path
+#       relativePaths: false                                # these paths are the app's, not this folder's
+#
+# A target's own keys merge over a template's: its lists after the template's, its mappings key by key.
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+targetTemplates:
+  # The menu bar app: its folder (named like the target), the fonts as a folder reference (tools/fonts.py builds them
+  # into Resources/Fonts, where ATSApplicationFontsPath finds them; optional), Laching's products, sandboxed and nothing
+  # else. The app sets APP_DISPLAY_NAME and PRODUCT_BUNDLE_IDENTIFIER, and in Debug their Dev values, and its team in
+  # Release. Release (archive) signs with the team for App Store Connect; Debug and CI stay ad-hoc. Debug is a separate
+  # app (its own bundle ID, icon, data and permissions), so it never collides with the TestFlight or App Store install;
+  # InfoPlist.xcstrings is left out of Debug because its localized names would override the Dev name.
+  LachingCompanionApp:
+    type: application
+    platform: macOS
+    sources:
+      - path: ${target_name}
+        excludes:
+          - "Resources/Fonts"
+      - path: ${target_name}/Resources/Fonts
+        type: folder
+        optional: true
+    dependencies:
+      - package: Laching
+        product: LachingCore
+      - package: Laching
+        product: LachingSystem
+      - package: Laching
+        product: LachingShell
+      - package: Laching
+        product: LachingStore
+      - package: Laching
+        product: LachingCompanion
+      - package: Laching
+        product: LachingCompanionUI
+    info:
+      path: ${target_name}/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        CFBundleName: $(APP_DISPLAY_NAME)
+        LSUIElement: true
+        ATSApplicationFontsPath: Fonts
+        # No encryption of its own (the app makes no network requests); skips the export compliance question.
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: ${target_name}/${target_name}.entitlements
+      properties:
+        # Sandboxed, and nothing else: no camera, microphone, network or file access. Call detection reads device
+        # state (Laching's SystemBusyStateProvider), which needs no entitlement.
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_NAME: ${target_name}
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Every size in the loose AppIcon.icns: App Store Connect checks it for 512pt @2x, and the default keeps only a
+        # subset there (the rest live in Assets.car).
+        ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR: all
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_PREVIEWS: YES
+      configs:
+        Debug:
+          ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-Dev
+          EXCLUDED_SOURCE_FILE_NAMES: InfoPlist.xcstrings
+        Release:
+          ENABLE_HARDENED_RUNTIME: YES
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: Apple Development
+  # The app's tests, in its folder (named like the target), hosted by the app (templateAttributes: app). Only the host
+  # app and LachingTesting: the app's core comes through the host (BUNDLE_LOADER). Linking it here too makes Xcode turn
+  # it into a dynamic framework while LachingSystem and LachingShell still embed their own LachingCore, and the two
+  # copies crash the host at launch.
+  LachingCompanionTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: ${target_name}
+    dependencies:
+      - target: ${app}
+      - package: Laching
+        product: LachingTesting
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/${app}.app/Contents/MacOS/${app}"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemeTemplates:
+  # The app's scheme (templateAttributes: app, tests). The app adds its StoreKit file under run.
+  LachingCompanion:
+    build:
+      targets:
+        ${app}: all
+        ${tests}: [test]
+      # Keeps one current Dev copy in ~/Applications, replaced on every Debug build (scripts/install-dev.sh, the app's
+      # wrapper of tools/install-dev.sh).
+      postActions:
+        - name: Install Dev copy
+          settingsTarget: ${app}
+          script: '"$PROJECT_DIR/scripts/install-dev.sh"'
+    test:
+      targets:
+        - ${tests}
+      gatherCoverageData: false
+      # Tests assert English copy.
+      language: en
+      region: US
