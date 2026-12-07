@@ -2032,7 +2032,12 @@ esac
         done = self.verify("--", self.CORE, LACHING_CHECK_SECONDS="3", LACHING_PROGRESS_SECONDS="10")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertIn("FAIL  gradlew :core:test: stopped after 3 s", done.stdout)
-        self.assertEqual(self.skipped(), [("gradle-core-test", "stopped after 3 s (LACHING_CHECK_SECONDS=3)", [self.CORE])])
+        stopped = "stopped after 3 s (LACHING_CHECK_SECONDS=3)"
+        # The limit is every check's: on a loaded machine a real one (companion.py conform) can pass 3 s too (#361).
+        skips = self.skipped()
+        self.assertEqual([skip for skip in skips if skip[0] == "gradle-core-test"],
+                         [("gradle-core-test", stopped, [self.CORE])])
+        self.assertEqual([skip for skip in skips if skip[1] != stopped], [], "only checks past their time")
 
     def test_an_app_check_that_skipped_itself_is_closed_by_its_pass(self):
         config = self.root / "companion.json"
