@@ -113,6 +113,27 @@ class PreToolUse(HookTestCase):
             self.assertEqual(done.returncode, 2, done.stderr)
             self.assertIn("String Catalog", done.stderr)
 
+    def test_folder_through_a_symlink(self):
+        """A folder companion.json names that is a symlink out of the root (a voices repository cloned beside the app,
+        a store listing kept elsewhere) still guards: every other guard holds, and the folder's own guards hold through
+        the link and through the real path."""
+        outside = Path(self.tmp) / "voices-repo"
+        (outside / "Voice").mkdir(parents=True)
+        (outside / "Voice" / "manifest.json").write_text("{}", "utf8")
+        try:
+            (self.root / "voices").symlink_to(outside, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        cases = [(self.root / "macos/Fixture/Resources/Localizable.xcstrings", "String Catalog"),
+                 (self.root / "voices/Voice/manifest.json", "voice.py"),
+                 (outside / "Voice" / "manifest.json", "voice.py")]
+        for path, why in cases:
+            done = self.run_hook("pre", {"session_id": "t", "tool_name": "Edit", "tool_input": {"file_path": str(path)}})
+            self.assertEqual(done.returncode, 2, f"{path}: {done.stdout}{done.stderr}")
+            self.assertIn(why, done.stderr)
+        self.assertTrue(self.blocked("Bash", command="cat voices/Voice/manifest.json"))
+        self.assertFalse(self.blocked("Edit", file_path=str(outside / "notes.txt")))
+
     def test_bash(self):
         xcstrings = "macos/Fixture/Resources/Localizable.xcstrings"
         self.assertTrue(self.blocked("Bash", command=f"cat {xcstrings}"))

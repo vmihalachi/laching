@@ -11,7 +11,9 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
@@ -102,5 +104,26 @@ class ReminderSchedulerTests {
         assertEquals(at("2026-10-25T00:00:00+00:00"), s.endOfToday)
         clock.now = at("2026-10-25T00:30:00-01:00") // the second 00:30
         assertEquals(at("2026-10-26T00:00:00-01:00"), s.endOfToday)
+    }
+
+    /**
+     * The app follows a change of the device's zone on the running scheduler, as Swift's `calendar` and C#'s
+     * `TimeZone` let it: the active window and the end of today move to the new zone, and the pause is kept.
+     */
+    @Test
+    fun `a new time zone moves the active window and the end of today, and keeps the pause`() {
+        val clock = MockClock(at("2026-09-28T08:00:00-04:00")) // Monday, 08:00 in New York, 14:00 in Berlin
+        val s =
+            ReminderScheduler(SchedulerConfig(), clock, MockIdle(), MockBusy(), timeZone = ZoneId.of("Europe/Berlin"))
+        s.pauseUntilEndOfToday()
+        assertEquals(at("2026-09-29T00:00:00+02:00"), s.pausedUntil)
+        assertTrue(s.isWithinActiveHours(clock.now))
+
+        s.timeZone = ZoneId.of("America/New_York")
+
+        assertEquals(ZoneId.of("America/New_York"), s.timeZone)
+        assertFalse(s.isWithinActiveHours(clock.now)) // the 9–18 window hasn't started in New York
+        assertEquals(at("2026-09-29T00:00:00-04:00"), s.endOfToday)
+        assertEquals(at("2026-09-29T00:00:00+02:00"), s.pausedUntil)
     }
 }

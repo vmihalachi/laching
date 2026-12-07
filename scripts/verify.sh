@@ -6,6 +6,8 @@
 #   scripts/verify.sh --all              # every check, regardless of what changed
 #   scripts/verify.sh --fast ...         # only the checks that take seconds (no swift test, dotnet test, gradlew)
 #   scripts/verify.sh --version X.Y.Z    # only release.yml's gate: the version strings are X.Y.Z
+#   scripts/verify.sh --serial ...       # the checks one after another, each printed as it ends (or
+#                                        # LACHING_VERIFY_SERIAL=1): to debug a check that fails beside another
 #
 # Path → checks:
 #   Package.swift, Sources/, Tests/     swift-format lint, swift build + test (macOS), vectors current
@@ -21,14 +23,22 @@
 #   .github/hooks/laching.json,
 #   .githooks/**, validate.py,
 #   {dotnet,web}/README.md, their
-#   Directory.*, the packages'
-#   csproj and the version files
-#   test_release copies (README.md...)
+#   Directory.*, every csproj in
+#   dotnet/*/ and web/src/*/, and the
+#   version files test_release copies
+#   (README.md...)
 #   tools/landing/**, the Swift         @laching/landing: types, lint, format, tests (Node 24)
 #   PhraseTiming.swift its test reads
 #   web/**                              dotnet format (web's solution), its tests (the Jobs tests only with PostgreSQL:
 #                                       LACHING_WEB_TEST_POSTGRES, or localhost:5432), the Tailwind sample
 #   version sources, site/**, README.md  every version string agrees, LachingVersion at or below it (always)
+#
+# The checks that share no build folder run side by side (verify-lib.sh's queue), those of one group in sequence: the
+# linters; the tools tests and the fixture art; @laching/landing; web/; swift; dotnet/; Gradle. Each one's lines are
+# held back and printed in the order queued, so a failure fails the run with the tail of its log, as a serial run's.
+# A run that checks the vectors are current does that first, beside the short checks that don't read conformance/ (the
+# regeneration empties its folders and writes them again); swift test, dotnet test, Gradle, the fixture art and the
+# long ones that don't read them (the tools tests, web/) after.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -40,7 +50,8 @@ while [ $# -gt 0 ]; do
     --all) all=1 ;;
     --staged) mode=staged ;;
     --version) [ $# -ge 2 ] || { echo "--version needs X.Y.Z (see --help)" >&2; exit 2; }; version="$2"; shift ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --serial) export LACHING_VERIFY_SERIAL=1 ;;
+    -h|--help) sed -n '2,/^set -/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -54,11 +65,11 @@ swift='^Package\.swift$|^Sources/|^Tests/|^\.swift-format$'
 dotnet='^dotnet/|^conformance/|^Tests/LachingCompanionTests/Resources/|^Tests/LachingShellTests/Resources/'
 kotlin='^kotlin/'
 # release.sh, verify.sh and release.yml are what test_release runs (verify.sh test_scripts too), and the packages'
-# READMEs, the version files and the projects and build files that pack them what it reads (or copies); fixture-art.sh
-# is what the fixture art check runs. Every workflow is what test_windows reads (no copy of the SDK check; the Windows
-# workflows it runs or reads further, release.yml among them), macos-app.yml what test_ci_macos reads too, laching.json
-# what test_conform reads, .claude/hooks/validate.py what test_hook loads, and .githooks/ what test_githooks commits
-# through. tools.yml's paths list the same files, and test_covering reads both.
+# READMEs, the version files, the build files and every project under dotnet/ and web/src/ (the tests' too) what it
+# reads (or copies); fixture-art.sh is what the fixture art check runs. Every workflow is what test_windows reads (no
+# copy of the SDK check; the Windows workflows it runs or reads further, release.yml among them), macos-app.yml what
+# test_ci_macos reads too, laching.json what test_conform reads, .claude/hooks/validate.py what test_hook loads, and
+# .githooks/ what test_githooks commits through. tools.yml's paths list the same files, and test_covering reads both.
 tools='^tools/|^Tests/Fixtures/|^scripts/(release|verify|fixture-art)\.sh$|^\.github/workflows/[^/]+\.yml$'
 tools+='|^\.github/hooks/laching\.json$|^\.githooks/|^\.claude/hooks/validate\.py$'
 tools+='|^(dotnet|web)/(README\.md|Directory\.Build\.(targets|props))$|^web/Directory\.Packages\.props$'
@@ -98,10 +109,10 @@ tools_tests() {
     while read -r path; do [ -n "$path" ] && paths+=("$path"); done <<< "$(printf '%s\n' "$changed" | grep -E "$tools")"
     tests="$(python3 tools/tests/run.py --covering "${paths[@]+"${paths[@]}"}")" || tests=all
   fi
-  if [ "${tests:-all}" = all ]; then check "tools tests" python3 tools/tests/run.py
+  if [ "${tests:-all}" = all ]; then queue tools "tools tests" python3 tools/tests/run.py
   else
     # shellcheck disable=SC2086 # the test names, one word each
-    check "tools tests ($tests)" python3 tools/tests/run.py $tests
+    queue tools "tools tests ($tests)" python3 tools/tests/run.py $tests
   fi
 }
 
@@ -176,17 +187,19 @@ if [ -n "$version" ]; then
 fi
 check "versions agree" versions_agree
 
+# The checks below are queued (group, label, command) and run by run_queued: the groups side by side.
 if touched "$swift"; then
   if [ "$darwin" = 1 ]; then
-    check "swift-format lint" xcrun swift-format lint -r --strict --configuration .swift-format Sources Tests
+    queue lint "swift-format lint" xcrun swift-format lint -r --strict --configuration .swift-format Sources Tests
   else skip "swift-format: needs macOS"; fi
 fi
 if touched "$dotnet"; then
-  if has dotnet; then check "dotnet format whitespace" dotnet format whitespace dotnet --folder --verify-no-changes
+  if has dotnet; then queue lint "dotnet format whitespace" dotnet format whitespace dotnet --folder --verify-no-changes
   else skip "dotnet format: needs the .NET SDK"; fi
 fi
 if touched "$web"; then
-  if has dotnet; then check "dotnet format whitespace (web)" web_dotnet format whitespace . --folder --verify-no-changes
+  if has dotnet; then
+    queue lint "dotnet format whitespace (web)" web_dotnet format whitespace . --folder --verify-no-changes
   else skip "dotnet format (web): needs the .NET SDK"; fi
 fi
 if touched "$kotlin"; then
@@ -194,36 +207,65 @@ if touched "$kotlin"; then
   if ! has ktlint; then skip "ktlint: needs ktlint $pinned, the version kotlin.yml pins (brew install ktlint)"
   else
     found="$(ktlint --version 2>&1 | head -n 1)"
-    if [ "$found" = "ktlint version $pinned" ]; then check "ktlint" kotlin_lint
+    if [ "$found" = "ktlint version $pinned" ]; then queue lint "ktlint" kotlin_lint
     else skip "ktlint: needs ktlint $pinned, the version kotlin.yml pins; this one says: $found"; fi
   fi
 fi
-if touched "$tools"; then
-  if has python3; then
-    tools_tests
-    check "fixture art current" scripts/fixture-art.sh --check
-  else skip "tools tests: needs python3"; fi
-fi
+# The vectors' check regenerates conformance/, which swift test, dotnet test, Gradle and the fixture art read: when it
+# runs, they wait for it, and the short checks that don't read the vectors run beside it. The tools tests and web/'s
+# don't read them either, but take minutes: they run after, beside swift test, instead of holding it back.
+vectors=0
+[ "$fast" = 1 ] || [ "$darwin" = 0 ] || ! touched "$swift|^conformance/" || vectors=1
+queue_tools() {
+  if touched "$tools"; then
+    if has python3; then
+      tools_tests
+      queue tools "fixture art current" scripts/fixture-art.sh --check
+    else skip "tools tests: needs python3"; fi
+  fi
+}
+queue_web() {
+  if touched "$web"; then
+    if has dotnet; then
+      queue web "dotnet format (web)" web_dotnet format Laching.Web.sln --verify-no-changes
+      # The whole solution in one run, the Jobs tests filtered out (still built) when PostgreSQL isn't there.
+      if web_postgres; then
+        queue web "dotnet build + test (web)" web_dotnet test Laching.Web.sln -v q --nologo
+      else
+        skip "Laching.Web.Jobs.Tests: needs PostgreSQL (LACHING_WEB_TEST_POSTGRES, or podman run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres docker.io/library/postgres:16)"
+        queue web "dotnet build + test (web, without Jobs)" \
+          web_dotnet test Laching.Web.sln -v q --nologo --filter 'FullyQualifiedName!~Laching.Web.Jobs.Tests'
+      fi
+      if touched "$tailwind"; then queue web "Tailwind sample" web/scripts/tailwind-sample.sh; fi
+    else skip "dotnet test (web): needs the .NET SDK"; fi
+  fi
+}
+[ "$vectors" = 1 ] || queue_tools
 if touched "$landing"; then
-  if has npm; then check "@laching/landing (types, lint, tests)" landing_check
+  if has npm; then queue landing "@laching/landing (types, lint, tests)" landing_check
   else skip "@laching/landing: needs Node 24 and npm"; fi
 fi
 if [ "$fast" = 0 ]; then
+  if [ "$vectors" = 1 ]; then
+    # The vectors are current (or regenerated) before the checks that read them start.
+    queue swift "conformance vectors current" vectors_current
+    run_queued
+    queue_tools
+  fi
+  queue_web
   if touched "$swift|^conformance/"; then
-    if [ "$darwin" = 1 ]; then
-      check "swift build + test" swift test
-      check "conformance vectors current" vectors_current
+    if [ "$darwin" = 1 ]; then queue swift "swift build + test" swift test
     else skip "swift test: needs macOS (push and run swift.yml)"; fi
   fi
   if touched "$dotnet"; then
     if has dotnet; then
       # One restore and build for the four, their test runs side by side: about 7 s instead of about 16 s.
-      check "dotnet build + test (Core, Companion, Companion.Shell, Testing)" \
+      queue dotnet "dotnet build + test (Core, Companion, Companion.Shell, Testing)" \
         dotnet test dotnet/Laching.Tests.slnf -v q --nologo
     else skip "dotnet test: needs the .NET SDK"; fi
   fi
   if touched "$kotlin|^conformance/"; then
-    if jdk="$(jdk17)"; then check "gradlew :core:test :testing:test" kotlin_tests "$jdk"
+    if jdk="$(jdk17)"; then queue gradle "gradlew :core:test :testing:test" kotlin_tests "$jdk"
     else skip "gradlew :core:test :testing:test: needs a JDK 17 (JAVA_HOME, or brew install openjdk@17)"; fi
   fi
   if touched "$kotlin"; then
@@ -231,22 +273,9 @@ if [ "$fast" = 0 ]; then
       skip "gradlew :android:testDebugUnitTest: needs a JDK 17 (JAVA_HOME, or brew install openjdk@17)"
     elif ! android_sdk; then
       skip "gradlew :android:testDebugUnitTest: needs the Android SDK (ANDROID_HOME or ANDROID_SDK_ROOT, or sdk.dir in kotlin/local.properties)"
-    else check "gradlew :android:testDebugUnitTest" android_tests "$jdk"; fi
-  fi
-  if touched "$web"; then
-    if has dotnet; then
-      check "dotnet format (web)" web_dotnet format Laching.Web.sln --verify-no-changes
-      # The whole solution in one run, the Jobs tests filtered out (still built) when PostgreSQL isn't there.
-      if web_postgres; then
-        check "dotnet build + test (web)" web_dotnet test Laching.Web.sln -v q --nologo
-      else
-        skip "Laching.Web.Jobs.Tests: needs PostgreSQL (LACHING_WEB_TEST_POSTGRES, or podman run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres docker.io/library/postgres:16)"
-        check "dotnet build + test (web, without Jobs)" \
-          web_dotnet test Laching.Web.sln -v q --nologo --filter 'FullyQualifiedName!~Laching.Web.Jobs.Tests'
-      fi
-      if touched "$tailwind"; then check "Tailwind sample" web/scripts/tailwind-sample.sh; fi
-    else skip "dotnet test (web): needs the .NET SDK"; fi
+    else queue gradle "gradlew :android:testDebugUnitTest" android_tests "$jdk"; fi
   fi
 fi
+run_queued
 summary
 finish
