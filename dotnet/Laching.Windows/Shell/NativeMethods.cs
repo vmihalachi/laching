@@ -44,9 +44,10 @@ internal static partial class NativeMethods
     [LibraryImport("kernel32.dll")]
     public static partial int GetCurrentPackageFullName(ref uint packageFullNameLength, nint packageFullName);
 
-    // MARK: Windows that receive messages (hot keys, the tray icon, session changes)
+    // MARK: Windows that receive messages (hot keys, the tray icon, session and time changes)
 
     public const uint WM_NULL = 0x0000;
+    public const uint WM_TIMECHANGE = 0x001E;
     public const uint WM_CONTEXTMENU = 0x007B;
     public const uint WM_LBUTTONUP = 0x0202;
     public const uint WM_WTSSESSION_CHANGE = 0x02B1;
@@ -105,6 +106,9 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool PostMessageW(nint hwnd, uint message, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint SendMessageW(nint hwnd, uint message, nint wParam, nint lParam);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

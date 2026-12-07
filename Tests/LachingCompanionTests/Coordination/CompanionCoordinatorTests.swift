@@ -221,4 +221,27 @@ final class CompanionCoordinatorTests: XCTestCase {
         }
         XCTAssertTrue(run(raster, minutes: 600).contains { $0.1.phrase.id == "skin-raster-only" })
     }
+
+    func testAZoneChangeMovesTheHourTheLinesAndTheSchedulerSee() async throws {
+        // One morning line and one night line: a poke with no button-press lines falls back to the ambient ones.
+        let bank = PhraseBank([
+            Phrase("morning", .line(source: "morning"), tags: [.morning]),
+            Phrase("night", .line(source: "night"), tags: [.night]),
+        ])
+        _ = makeCoordinator(start: ConformanceSupport.monday(8))
+        let c = CompanionCoordinator(
+            settings: settings, bank: bank, language: "en", clock: clock, idle: idle, busy: busy, calendar: calendar, seed: 42
+        )
+        XCTAssertEqual(c.poke(snapshot: .calm)?.phrase.id, "morning")
+
+        // 08:00 UTC is 01:00 in Los Angeles (daylight time).
+        let losAngeles = try ConformanceSupport.calendar("America/Los_Angeles")
+        c.calendar = losAngeles
+        XCTAssertEqual(c.calendar.timeZone, losAngeles.timeZone)
+        XCTAssertEqual(c.scheduler.calendar.timeZone, losAngeles.timeZone)
+        XCTAssertEqual(c.poke(snapshot: .calm)?.phrase.id, "night")
+
+        c.calendar = calendar
+        XCTAssertEqual(c.poke(snapshot: .calm)?.phrase.id, "morning")
+    }
 }

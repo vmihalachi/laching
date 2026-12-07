@@ -75,7 +75,9 @@
         public private(set) var desktopHiddenUntil: Date?
 
         @ObservationIgnored public let clock: any Clock
-        @ObservationIgnored public let calendar: Calendar
+        /// The calendar the model and its coordinator read hours and days in, and the status's times are written in;
+        /// `timeZoneChanged(calendar:)` moves it.
+        public private(set) var calendar: Calendar
         /// The character's recorded voices in the app's language (none: the system voice speaks).
         @ObservationIgnored public let voices: VoiceLibrary
         @ObservationIgnored public let chime: any ChimePlaying
@@ -88,6 +90,7 @@
         /// `launch(showHome:)` ran (never under tests).
         @ObservationIgnored public private(set) var isLaunched = false
         @ObservationIgnored private var timer: Timer?
+        @ObservationIgnored private var timeChanges: [NSObjectProtocol] = []
         @ObservationIgnored private var settingsDebounce: Timer?
         @ObservationIgnored private var presence = DesktopPresence()
         @ObservationIgnored private var desktop: DesktopCompanion?
@@ -241,6 +244,11 @@
             refreshNotificationPermission()
             Task { await purchases.start() }
             timer = Timer.main(after: 20, repeats: true) { [weak self] in self?.tick() }
+            timeChanges = [Notification.Name.NSSystemTimeZoneDidChange, .NSSystemClockDidChange].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.timeZoneChanged() }
+                }
+            }
             refreshStatus()
             if !settings.hasCompletedOnboarding {
                 windows.show(roles.onboarding)
@@ -539,6 +547,17 @@
 
         // MARK: Status
 
+        /// The system's time zone or clock changed: moves `calendar` and the coordinator's (the scheduler's day, the
+        /// dayparts, the weekday lines) to `calendar`, or to `Calendar.autoupdatingCurrent` when it is nil, and redraws
+        /// the status, the desktop and the "back at" line. A launched model calls it itself on
+        /// `NSSystemTimeZoneDidChange` and `NSSystemClockDidChange`.
+        public func timeZoneChanged(calendar: Calendar? = nil) {
+            let calendar = calendar ?? .autoupdatingCurrent
+            self.calendar = calendar
+            coordinator.calendar = calendar
+            refreshStatus()
+        }
+
         public func refreshStatus(snapshot: Snapshot? = nil) {
             let snapshot = snapshot ?? signals.snapshot()
             isShushed = coordinator.isShushed
@@ -567,9 +586,11 @@
                 if until == .distantFuture { return copy.shhUntilYouSay() }
                 if until >= endOfToday && until <= endOfToday.addingTimeInterval(60) { return copy.shhRestOfToday() }
                 if calendar.isDate(until, inSameDayAs: now) {
-                    return copy.shhUntil(until.formatted(date: .omitted, time: .shortened))
+                    return copy.shhUntil(until.formatted(time(in: calendar)))
                 }
-                return copy.shhUntilDay(until.formatted(.dateTime.weekday().hour().minute()))
+                var day = Date.FormatStyle.dateTime.weekday().hour().minute()
+                day.timeZone = calendar.timeZone
+                return copy.shhUntilDay(until.formatted(day))
             case .postponed(.call):
                 return copy.quietCall()
             case .postponed(.fullScreen):
@@ -644,7 +665,14 @@
         public var desktopBackLine: String? {
             guard settings.showOnDesktop, let until = desktopHiddenUntil else { return nil }
             if until >= coordinator.scheduler.endOfToday { return configuration.desktop.backTomorrow() }
-            return configuration.desktop.backAt(until.formatted(date: .omitted, time: .shortened))
+            return configuration.desktop.backAt(until.formatted(Self.time(in: calendar)))
+        }
+
+        /// A time of day, short, in `calendar`'s zone.
+        private static func time(in calendar: Calendar) -> Date.FormatStyle {
+            var style = Date.FormatStyle(date: .omitted, time: .shortened)
+            style.timeZone = calendar.timeZone
+            return style
         }
 
         /// Words were delivered: up in the desktop bubble, lingering once they're said (or right away when nothing is

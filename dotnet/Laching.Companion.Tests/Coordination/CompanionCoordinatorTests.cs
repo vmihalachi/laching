@@ -275,4 +275,24 @@ public sealed class CompanionCoordinatorTests
         );
         Assert.Contains(Run(raster, 600), d => d.Delivery.Phrase.Id == "skin-raster-only");
     }
+
+    [Fact]
+    public void AZoneChangeMovesTheHourTheLinesAndTheSchedulerSee()
+    {
+        // One morning line and one night line: a poke with no button-press lines falls back to the ambient ones.
+        var bank = new PhraseBank([new Phrase("morning", Phrase.Line("morning"), [Tag.Morning]), new Phrase("night", Phrase.Line("night"), [Tag.Night])]);
+        Make(Monday(8));
+        var c = new CompanionCoordinator(settings, bank, "en", clock, idle, busy, TimeZoneInfo.Utc, 42);
+        Assert.Equal("morning", c.Poke(Snapshot.Calm)?.Phrase.Id);
+
+        // 08:00 UTC is 01:00 in Los Angeles (daylight time).
+        var losAngeles = TimeZoneInfo.FindSystemTimeZoneById("America/Los_Angeles");
+        c.TimeZone = losAngeles;
+        Assert.Same(losAngeles, c.TimeZone);
+        Assert.Same(losAngeles, c.Scheduler.TimeZone);
+        Assert.Equal("night", c.Poke(Snapshot.Calm)?.Phrase.Id);
+
+        c.TimeZone = TimeZoneInfo.Utc;
+        Assert.Equal("morning", c.Poke(Snapshot.Calm)?.Phrase.Id);
+    }
 }
