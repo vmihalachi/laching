@@ -43,6 +43,12 @@ def png(path: Path, size: int, rgba=(255, 200, 0, 255)) -> None:
         + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+def results(result) -> list[str]:
+    """verify.sh's lines, without the `...   <check>, running 0 min 10 s (since 23:55)` it prints for a check still
+    running past LACHING_PROGRESS_SECONDS: how long a check takes depends on the machine's load, its result doesn't."""
+    return [line for line in result.stdout.splitlines() if not line.startswith("...   ")]
+
+
 class ScriptTests(FixtureAppTestCase):
     def setUp(self):
         super().setUp()
@@ -712,7 +718,7 @@ while not (state / "killed").exists():
     def test_verify_checks_the_generators_outputs(self):
         from test_character import write_skin
 
-        ran = lambda result: [line for line in result.stdout.splitlines() if "--check" in line]
+        ran = lambda result: [line for line in results(result) if "--check" in line]
         recipes = self.run_script("verify.sh", "--fast", "--", "macos/scripts/sounds.py")
         self.assertEqual(ran(recipes), ["FAIL  synth.py --check"], "the fixture's sounds aren't written yet")
         self.assertEqual(self.run_script("synth.py").returncode, 0)
@@ -736,6 +742,18 @@ while not (state / "killed").exists():
         for path in (art, "conformance/characters/tiny.json", rig):
             self.assertEqual(ran(self.run_script("verify.sh", "--fast", "--", path)), ["FAIL  character.py --check"], path)
         self.assertEqual(ran(self.run_script("verify.sh", "--fast", "--", "notes.md")), [])
+
+    def test_a_checks_progress_lines_are_not_its_result(self):
+        config = self.root / "companion.json"
+        data = json.loads(config.read_text("utf8"))
+        # A check past LACHING_PROGRESS_SECONDS, as a loaded machine makes synth.py --check: 3 s against 1 s gets its
+        # progress line even when the loop that prints it falls a second behind.
+        data["verify"] = {"checks": [{"name": "slow.py --check", "paths": "^notes/", "run": "sleep 3"}]}
+        config.write_text(json.dumps(data), "utf8")
+        result = self.run_script("verify.sh", "--fast", "--", "notes/a.json", env={"LACHING_PROGRESS_SECONDS": "1"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^\.\.\.   slow\.py --check, running 0 min \d s \(since \d\d:\d\d\)$")
+        self.assertEqual([line for line in results(result) if "--check" in line], ["ok    slow.py --check"])
 
     def test_verify_compares_only_the_files_an_export_writes(self):
         ran = lambda: [line for line in self.run_script("verify.sh", "--fast", "--", "companion.json").stdout.splitlines()
