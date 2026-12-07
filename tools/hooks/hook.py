@@ -801,26 +801,40 @@ def pre_one(event):
 
 FILLERS = frozenset(("echo", "printf", "true", ":", "date"))  # beside a `sleep`, they leave the command a wait
 SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
-# A number as strtod reads it, as BSD and GNU sleep do: decimal with an exponent (`1e3`), or hexadecimal with a binary
-# one (`0x258`, `0x1.2cp9`). Matched from the start and greedy, as strtod is: in `0x1d` the `d` is a digit, no unit.
-SLEEP_NUMBER = re.compile(r"(0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)(?:[pP][-+]?\d+)?)"
-                          r"|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+# A number as strtod reads it, as BSD and GNU sleep do: a sign, then decimal with an exponent (`1e3`) or hexadecimal
+# with a binary one (`0x258`, `0x1.2cp9`). ASCII digits only, as strtod's. Matched from the start and greedy, as strtod
+# is: in `0x1d` the `d` is a digit, no unit.
+SLEEP_NUMBER = re.compile(r"([-+]?)(?:(0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)(?:[pP][-+]?[0-9]+)?)"
+                          r"|((?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?))")
 WAIT_INSTEAD = ("Run the long command itself in the background (Claude Code: the Bash tool's `run_in_background`) and "
                 "go on with other work: the harness tells you when it exits. Watch a CI run with one background "
                 "`gh run watch <id> --exit-status`.")
 
 
 def sleep_seconds(words):
-    """How long `sleep <words>` sleeps, in seconds: its numbers added up, as GNU sleep does (`1m 30s`), each read as
-    strtod reads it (`1e3`, `0x258`). `infinity` is forever; a word that is no number (`$DELAY`) counts for nothing."""
+    """How long `sleep <words>` sleeps, in seconds: its numbers added up, as BSD and GNU sleep do (`1m 30s`), each read
+    as strtod reads it (`1e3`, `0x258`, `+600`; a negative one subtracts, as macOS sleep does). `infinity`, or a number
+    too big for a float, is forever; a word that is no number (`$DELAY`) counts for nothing; a first word that is an
+    option (`-1`) makes sleep refuse its arguments, so no wait. Never raises: a crash here would fail the hook open."""
+    words = list(words)
+    if words[:1] == ["--"]:
+        words = words[1:]
+    elif words[:1] and words[0].startswith("-") and len(words[0]) > 1:
+        return 0.0
     total = 0.0
     for word in words:
         if word.lower() in ("infinity", "inf"):
             return float("inf")
         if (found := SLEEP_NUMBER.match(word)) and (unit := word[found.end():]) in SLEEP_UNITS:
-            number = float.fromhex(found.group(1)) if found.group(1) else float(found.group(0))
-            total += number * SLEEP_UNITS[unit]
-    return total
+            sign, hexadecimal, decimal = found.groups()
+            try:
+                number = float.fromhex(hexadecimal) if hexadecimal else float(decimal)
+            except OverflowError:  # strtod gives HUGE_VAL: forever
+                number = float("inf")
+            except ValueError:
+                continue
+            total += (-number if sign == "-" else number) * SLEEP_UNITS[unit]
+    return float("inf") if total != total else total  # forever minus forever: no telling, so long
 
 
 def foreground_wait(command):

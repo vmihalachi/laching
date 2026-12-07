@@ -1372,6 +1372,11 @@ class ForegroundWaits(HookTestCase):
             "sleep .5e2",
             "sleep 0x258",
             "sleep 0X1.2Cp9",
+            "sleep +600",  # strtod takes a sign
+            "sleep -- 600",
+            "sleep 700 -100",  # macOS sleep adds a negative interval: 600 seconds
+            "sleep 0x1p99999",  # too big for a float: forever, not a crash that lets every command through
+            "sleep 0x" + "f" * 300,
             "sleep infinity",
             "/bin/sleep 45",
             "time sleep 60",
@@ -1415,6 +1420,13 @@ class ForegroundWaits(HookTestCase):
             "sleep $DELAY",  # no number to judge
             "sleep 2e1",  # 20 seconds
             "sleep 0x1d",  # strtod reads the `d` as a hex digit: 29 seconds, not a day
+            "sleep +20",
+            "sleep 700 -690",  # 10 seconds, added up as macOS sleep does
+            "sleep -600",  # an option to sleep, which it refuses: no wait
+            "sleep -1 700",
+            "sleep 600 -0x1p99999",  # minus forever: macOS sleep exits at once
+            "sleep \u0663\u0660\u0660",  # Arabic-Indic digits are no number to strtod
+            "sleep 0x1p\u0663",
             # Bounded loops and loops over lines are not polls.
             "for attempt in 1 2 3; do curl -sf localhost && break; sleep 5; done",  # 15 seconds at most
             "for i in {1..3}; do curl -sf localhost && break; sleep 2; done",
@@ -1431,6 +1443,16 @@ class ForegroundWaits(HookTestCase):
             "man sleep",
             "which sleep",
         )
+
+    def test_a_number_no_float_holds_never_fails_the_hook_open(self):
+        # A crash in the wait guard would exit 0 "failed open" and skip every guard after it for that command.
+        for command, refused in (("sleep 0x1p99999", True), ("sleep 0x" + "f" * 300, True),
+                                 ("sleep 0x1p\u0663", False), ("sleep \u0663\u0660\u0660", False),
+                                 ("sleep 1e99999", True), ("sleep -0x1p99999", False)):
+            event = {"session_id": "t", "tool_name": "Bash", "tool_input": {"command": command}}
+            done = self.run_hook("pre", event)
+            self.assertNotIn("failed open", done.stdout, command)
+            self.assertEqual(done.returncode, 2 if refused else 0, command)
 
     def test_a_sleep_the_command_only_names_is_no_wait(self):
         self.assert_passes(
