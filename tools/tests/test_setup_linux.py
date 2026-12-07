@@ -349,6 +349,16 @@ exit 0
         self.assertIn("warning: Node isn't installed; the landing checks won't run", result.stderr)
         self.assertIn("node none", result.stdout)
 
+    def test_without_a_companion_json_it_stops_at_companions_error(self):
+        (self.root / "companion.json").unlink()
+        # ROOT inherited from the caller: the run must not go on with it.
+        result = self.run_setup(ROOT=str(self.root))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("companion.json", result.stderr)
+        self.assertNotIn("unbound variable", result.stderr)
+        self.assertNotIn("warning:", result.stderr)
+        self.assertEqual(self.calls(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
