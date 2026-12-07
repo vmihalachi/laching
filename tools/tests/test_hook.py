@@ -2058,11 +2058,18 @@ esac
         self.assertNotIn("ok    the", done.stdout)
         self.assertNotIn("FAIL", done.stdout)
         self.assertEqual(self.noted(), [], "a check that skipped itself isn't one that ran")
+        # verify.sh's by name, in the order they ran.
+        manifest = ("the manifest", "skipped: needs aapt", [self.APP])
+        apk = ("the APK builds", "skipped: needs the Android SDK", [self.APP])
+        self.assertEqual(self.skipped(), [manifest, apk])
         self.assertEqual(self.named("sdk"), ["Android app build"], "so the hook still asks for it")
-        # verify.sh's by name, in the order they ran; then the Stop hook's, by its kind: the stop said nothing of it.
-        self.assertEqual(self.skipped(), [("the manifest", "skipped: needs aapt", [self.APP]),
-                                          ("the APK builds", "skipped: needs the Android SDK", [self.APP]),
-                                          ("android-build", self.hook.STOP_NO_SAY, [self.APP])])
+        # Then the Stop hook's, by its kind: the stop said nothing of it. Only the APK's is sure to come before it: the
+        # stop runs the fast checks again when Git is too slow for `fast_state` (a loaded machine), which skips the
+        # manifest anew after the hook's line, so its place depends on that and on the seconds the lines land in.
+        stop = ("android-build", self.hook.STOP_NO_SAY, [self.APP])
+        found = self.skipped()
+        self.assertCountEqual(found, [manifest, apk, stop])
+        self.assertLess(found.index(apk), found.index(stop))
 
         # Only the app's own checks skip themselves this way, and any other status is still a failure.
         data["verify"]["checks"][0]["run"] = "echo 'no SDK'; exit 78"
@@ -2115,7 +2122,12 @@ esac
         done = self.verify("--", self.CORE, LACHING_CHECK_SECONDS="3", LACHING_PROGRESS_SECONDS="10")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertIn("FAIL  gradlew :core:test: stopped after 3 s", done.stdout)
-        self.assertEqual(self.skipped(), [("gradle-core-test", "stopped after 3 s (LACHING_CHECK_SECONDS=3)", [self.CORE])])
+        stopped = "stopped after 3 s (LACHING_CHECK_SECONDS=3)"
+        # The limit is every check's: on a loaded machine a real one (companion.py conform) can pass 3 s too (#361).
+        skips = self.skipped()
+        self.assertEqual([skip for skip in skips if skip[0] == "gradle-core-test"],
+                         [("gradle-core-test", stopped, [self.CORE])])
+        self.assertEqual([skip for skip in skips if skip[1] != stopped], [], "only checks past their time")
 
     def test_an_app_check_that_skipped_itself_is_closed_by_its_pass(self):
         config = self.root / "companion.json"

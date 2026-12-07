@@ -202,6 +202,24 @@ class LookupTests(unittest.TestCase):
                 self.assertNotRegex(path, names["RE_STRINGS"], "tests show no text")
             self.assertRegex("conformance/phrases.json", names["RE_PHRASES"])
 
+    def test_env_stops_on_a_folder_that_links_out_of_the_root(self):
+        """A folder companion.json names that is a symlink out of the root (a voices repository cloned beside the app)
+        stops `env` with a message naming the key and where it leads, as load does on a bad file, not a traceback."""
+        with fixture_app() as root:
+            outside = root.parent / "voices-repo"
+            (outside / "Voice").mkdir(parents=True)
+            try:
+                (root / "voices").symlink_to(outside, target_is_directory=True)
+            except OSError as error:  # Windows without the symlink privilege
+                self.skipTest(f"no symlink: {error}")
+            with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as stop:
+                companion.main(["env"])
+            self.assertEqual(out.getvalue(), "", "no half-printed names for the shell to read")
+            message = str(stop.exception.code)
+            self.assertTrue(message.startswith("companion: "), message)
+            self.assertIn("voice.dir (voices) is a symlink out of the root", message)
+            self.assertIn(str(outside), message)
+
     def test_an_app_split_across_folders(self):
         # mac.format names the app's sources when they live beside mac.app (shared and platform folders).
         with fixture_app() as root:
