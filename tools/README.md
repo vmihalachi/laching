@@ -1212,7 +1212,8 @@ workflows run it in CI.
 Installs a built `.msix` the way a customer gets it and checks it opens its window within `-Seconds` and is still up
 `-Hold` seconds later (`-Keep` leaves it for the hand checks, `-SideBySide` next to a Store copy); `-Screenshots
 <folder> [-Language] [-ScreenshotNames]` runs the screenshot run in the installed package instead (a Release publish
-with `-p:ScreenshotMode=true`); `-CheckOnly` only checks the package is native (its executable, no
+with `-p:ScreenshotMode=true`; a run that stopped early is launched once more and only that one counts, what the first
+left kept as `first-attempt.txt` next to the shots); `-CheckOnly` only checks the package is native (its executable, no
 `runtimeconfig.json`, no .NET runtime beside it) and, with `-MaxMB` (`windows.release.maxMB`, which `store-release.ps1`
 and `vm.sh smoke` pass), no bigger than that, so a package that grew fails before an app moves to it.
 
@@ -1336,9 +1337,9 @@ jobs:
 **What `languages` costs:** most of a `windows-app.yml` run is its screenshots. The default is `en` alone, one pass over
 every window, and each language a caller names is one more full pass (`contrast` adds a pass in the contrast theme): in
 one app's run three languages were 132 shots and about 14 of the run's 24 minutes, so about 44 shots and 5 minutes a
-language there. With `screenshot-run: release` a language whose pass stopped early costs one more launch of the app
-([`screenshots.ps1`](#windowsscreenshotsps1) tries it a second time, and the language fails only when that one fails
-too); the `package` run fails at the first.
+language there. A language whose pass stopped early costs one more launch of the app, with either `screenshot-run`
+([`screenshots.ps1`](#windowsscreenshotsps1) for `release`, [`smoke-package.ps1`](#windowssmoke-packageps1) for
+`package`, try it a second time, and the language fails only when that one fails too).
 
 `tests/fixture-app/.github/workflows` has both in full. An app whose package needs another submodule (recorded voices)
 passes `submodules: true`; the self-hosted runner's labels are `runner`. That runner keeps its own .NET SDK and Python
