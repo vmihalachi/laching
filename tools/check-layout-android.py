@@ -148,7 +148,7 @@ def main() -> int:
                     emulator.posture(posture)
                 if orientation:
                     emulator.orientation(orientation == "landscape")
-            except (RuntimeError, OSError) as error:
+            except screens.STOPPED as error:
                 log(f"check-layout-android: {device} didn't start ({error})")
                 for language in languages:
                     results[(device, language)] = [f"the emulator didn't start ({error})"]
@@ -164,7 +164,7 @@ def main() -> int:
                         try:
                             emulator.run(app_id, component, language, sim.region(language).partition("_")[2], shots,
                                          extras, out, clear=number == 0)
-                        except (RuntimeError, OSError) as error:
+                        except screens.STOPPED as error:
                             problems.append(f"the run failed ({error})")
                     problems += problems_in(out, [shot for _, shots, _ in plan[device] for shot in shots])
                     results[(device, language)] = problems

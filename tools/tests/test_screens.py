@@ -322,6 +322,63 @@ class ManifestTests(FixtureAppTestCase):
         self.assertEqual([text for _, _, text in capture.problems],
                          ["no avd in screens.platforms (an AVD name, avdmanager list avd)"])
 
+    def droid(self):
+        """The fixture with an Android platform and a Debug APK: the manifest and that platform."""
+        path = self.root / "companion.json"
+        data = json.loads(path.read_text("utf8"))
+        data["android"] = {"dir": "android"}
+        data["screens"]["platforms"]["droid"] = {"capture": "android", "avd": "Pixel_8"}
+        data["screens"]["list"]["home"]["android"] = "today"
+        path.write_text(json.dumps(data), "utf8")
+        apk = self.root / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(b"apk")
+        manifest_ = manifest(self.root)
+        return manifest_, manifest_.platforms[-1]
+
+    def test_an_emulator_whose_adb_times_out_is_a_problem_for_every_language_and_is_killed(self):
+        manifest_, droid = self.droid()
+        timeout = subprocess.TimeoutExpired(["adb", "-s", "emulator-5554", "shell", "getprop"], 120)
+        killed = []
+
+        class FakeEmulator:
+            def __init__(self, avd, index, log, camera=False, cold=False):
+                pass
+
+            def boot(self):
+                raise timeout
+
+            def kill(self):
+                killed.append(True)
+
+        capture = screens.Capture(manifest_, [droid], ["en", "de"], ["home"], ["light"], 1, False)
+        out = io.StringIO()
+        with mock.patch.object(screens.avd, "Emulator", FakeEmulator), redirect_stdout(out):
+            capture.run()
+        self.assertEqual(capture.problems, [(3, "en", str(timeout)), (3, "de", str(timeout))])
+        self.assertEqual(killed, [True])
+        self.assertNotIn("No problems", out.getvalue())
+
+    def test_a_simulator_whose_boot_times_out_is_a_problem_for_every_language(self):
+        capture = screens.Capture(self.screens, [self.phone], ["en", "de"], ["home"], ["light"], 1, False)
+        timeout = subprocess.TimeoutExpired(["xcrun", "simctl", "bootstatus", "UDID", "-b"], 600)
+        with mock.patch.object(screens, "simulator", return_value="UDID"), \
+                mock.patch.object(sim.Simulator, "boot_with", side_effect=timeout), redirect_stdout(io.StringIO()):
+            capture.device(self.phone, self.root / "Fixture.app", "app.fixture")
+        log = manifest(self.root).out / "logs" / "phone.log"
+        self.assertEqual(capture.problems, [(2, "en", f"{timeout}; see {log}"), (2, "de", f"{timeout}; see {log}")])
+
+    def test_a_platform_whose_capture_raises_is_a_problem_and_never_no_problems(self):
+        capture = screens.Capture(self.screens, [self.mac, self.windows], ["en", "de"], ["home"], ["light"], 2, False)
+        out = io.StringIO()
+        with mock.patch.object(capture, "mac", side_effect=lambda platform, jobs: capture.ran.add(platform.name)), \
+                mock.patch.object(capture, "windows", side_effect=KeyError("shot")), redirect_stdout(out):
+            code = capture.run()
+        self.assertEqual(capture.problems, [(1, language, "the capture stopped: KeyError: 'shot'")
+                                            for language in ("en", "de")])
+        self.assertEqual(code, 1)
+        self.assertNotIn("No problems", out.getvalue())
+
     def test_a_platform_that_didnt_run_reports_its_problems_in_one_list(self):
         capture = screens.Capture(self.screens, [self.mac], ["en"], ["panel", "home"], ["light"], 1, False)
         raw = self.root / "raw"
@@ -696,6 +753,86 @@ class SnapshotTests(unittest.TestCase):
         self.exits.add("laching-screens")
         self.assertEqual(self.boot(), [("start", "-snapshot", "laching-screens", "-no-snapshot-save"), ("kill",),
                                        *self.COLD])
+
+    def started(self, exits, sees: int = 0):
+        """A real avd.Emulator whose process and adb are faked: `exits(command)` is the code the emulator started with
+        `command` exits with at once (None while it runs), and adb sees the device after `sees` waits that time out.
+        The emulator, the commands it was started with and the adb calls."""
+        test, started, calls = self, [], []
+
+        class Process:
+            def __init__(self, command, **_):
+                started.append(command)
+                self.returncode = exits(command)
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                self.returncode = 0
+
+            def kill(self):
+                self.returncode = -9
+
+        def run(command, timeout=None, **_):
+            calls.append((*command[3:], timeout))
+            if command[3] == "wait-for-device" and (Fake.current.process.returncode is not None
+                                                    or calls.count(calls[-1]) <= sees):
+                raise subprocess.TimeoutExpired(command, timeout)
+            if command[3:5] == ["emu", "kill"] and test.kill_hangs:
+                raise subprocess.TimeoutExpired(command, timeout)
+            return subprocess.CompletedProcess(command, 0, "1\n" if "sys.boot_completed" in command else "", "")
+
+        class Fake(avd.Emulator):
+            current = None
+
+            def demo_mode(self):
+                pass
+
+            def save(self, fingerprint):
+                pass
+
+        for patch in (mock.patch.object(avd.subprocess, "Popen", Process), mock.patch.object(avd.subprocess, "run", run),
+                      mock.patch.object(avd.time, "sleep")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        Fake.current = Fake("Pixel_8", 0, self.log)
+        return Fake.current, started, calls
+
+    kill_hangs = False
+
+    def test_an_emulator_that_exits_before_adb_sees_it_fails_the_boot_with_its_exit_code(self):
+        emulator, _, calls = self.started(lambda command: 1)
+        with self.assertRaisesRegex(RuntimeError, r"^the emulator exited \(1\); see .*emulator\.log$"):
+            emulator.start(["-no-snapshot-load", "-no-snapshot-save"])
+        self.assertEqual(calls, [], "no wait for a device that isn't coming")
+        self.assertIsNone(emulator.process, "nothing left to kill")
+
+    def test_the_wait_for_the_device_is_in_slices_and_goes_to_the_log_once(self):
+        emulator, _, calls = self.started(lambda command: None, sees=2)
+        emulator.start(["-no-snapshot-load", "-no-snapshot-save"])
+        self.assertEqual(calls, [*[("wait-for-device", avd.DEVICE_WAIT)] * 3,
+                                 ("shell", "getprop", "sys.boot_completed", 120)])
+        self.assertRegex(self.log.read_text("utf8"),
+                         r"\n\$ adb -s emulator-5554 wait-for-device\n\(\d+\.\d s\)\n\(booted in \d+\.\d s\)\n$")
+
+    def test_an_emulator_adb_never_sees_fails_after_the_boot_timeout_and_is_killed_even_when_it_hangs(self):
+        self.kill_hangs = True
+        emulator, _, calls = self.started(lambda command: None, sees=10 ** 6)
+        with mock.patch.object(avd, "BOOT_TIMEOUT", -1), \
+                self.assertRaisesRegex(RuntimeError, r"^Pixel_8 didn't boot in -1 s; see "):
+            emulator.start(["-no-snapshot-load", "-no-snapshot-save"])
+        self.assertEqual(calls, [("emu", "kill", 30)])
+        self.assertIsNone(emulator.process)
+
+    def test_the_real_start_boots_cold_when_the_emulator_exits_loading_the_snapshot(self):
+        self.boot()  # saves the snapshot and its marker
+        emulator, started, _ = self.started(lambda command: 1 if "-snapshot" in command else None)
+        emulator.boot()
+        self.assertEqual([command[8:-2] for command in started],
+                         [["-snapshot", "laching-screens", "-no-snapshot-save"],
+                          ["-no-snapshot-load", "-no-snapshot-save"]])
+        self.assertIn("(laching-screens didn't load: the emulator exited (1); see ", self.log.read_text("utf8"))
 
     def test_a_failed_save_leaves_no_marker_so_the_next_run_cold_boots_too(self):
         self.boot()
