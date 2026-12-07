@@ -33,7 +33,8 @@ public sealed class VoiceLibrary
 
     /// <summary>
     /// <paramref name="folder"/> holds <c>manifest.json</c> and <c>&lt;lang&gt;/&lt;voice&gt;/&lt;id&gt;.m4a</c>; null (or
-    /// no manifest) means no recorded voice. The apps pass the <c>Voice</c> folder next to their executable.
+    /// no manifest, or one that lacks a key) means no recorded voice. The apps pass the <c>Voice</c> folder next to their
+    /// executable.
     /// </summary>
     public VoiceLibrary(string? folder, string language, bool allowTesting, bool fallbackToSystemVoice = false)
     {
@@ -124,13 +125,23 @@ public sealed class VoiceLibrary
         try
         {
             using var stream = File.OpenRead(Path.Combine(folder, "manifest.json"));
-            return JsonSerializer.Deserialize(stream, VoiceManifestJson.Default.VoiceManifest);
+            var manifest = JsonSerializer.Deserialize(stream, VoiceManifestJson.Default.VoiceManifest);
+            return manifest is not null && IsWhole(manifest) ? manifest : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
             return null;
         }
     }
+
+    /// <summary>
+    /// No language, voice or clip is null. The decoder refuses a missing or null key by itself, but not a null inside a
+    /// dictionary; Swift's refuses both, so such a manifest is no manifest here too.
+    /// </summary>
+    private static bool IsWhole(VoiceManifest manifest) =>
+        manifest.Languages.Values.All(language =>
+            language is not null
+            && language.Voices.Values.All(voice => voice is not null && voice.Clips.Values.All(clip => clip is not null)));
 }
 
 internal sealed record VoiceManifest(
@@ -145,6 +156,13 @@ internal sealed record VoiceManifest(
     internal sealed record Clip(string TextHash, double Duration, string Mouth);
 }
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+/// <summary>
+/// Strict, as Swift's decoder: a missing or null key fails the whole manifest (<see cref="JsonException"/>), so a
+/// manifest of another format is never read in part. A key the records don't declare (<c>renderHash</c>) is skipped.
+/// </summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true)]
 [JsonSerializable(typeof(VoiceManifest))]
 internal sealed partial class VoiceManifestJson : JsonSerializerContext;
