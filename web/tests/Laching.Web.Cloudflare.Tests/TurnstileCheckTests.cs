@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -77,6 +78,21 @@ public sealed class TurnstileCheckTests
     public async Task An_unreadable_answer_is_refused()
     {
         var check = Check(FakeHandler.Json("<html>Bad gateway</html>"));
+
+        Assert.False(await check.VerifyAsync(new HumanProof("token", null), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("application/json; charset=utf8mb4")]
+    [InlineData("application/json; charset=UTF8")]
+    public async Task An_answer_in_an_unknown_charset_is_refused(string contentType)
+    {
+        var check = Check(new FakeHandler(_ =>
+        {
+            var content = new ByteArrayContent("""{"success":true}"""u8.ToArray());
+            content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        }));
 
         Assert.False(await check.VerifyAsync(new HumanProof("token", null), CancellationToken.None));
     }
