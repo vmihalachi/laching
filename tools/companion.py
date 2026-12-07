@@ -10,6 +10,8 @@
                                                             # a link is a warning, and exit 1 with --staged and in CI)
     python3 laching/tools/companion.py bump X.Y.Z           # every pin, the submodule and the landing page to vX.Y.Z,
                                                             # once NuGet.org lists the packages it pins (up to 15 minutes)
+                                                            # (refuses uncommitted changes, and a checkout not level
+                                                            # with origin's default branch)
     python3 laching/tools/companion.py bump --no-wait X.Y.Z # the same without asking NuGet.org
     python3 laching/tools/companion.py bump --wait-only X.Y.Z [APP…]  # that wait alone, once for these apps
     python3 laching/tools/companion.py nuget-listed X.Y.Z ID…   # wait until NuGet.org lists these packages at X.Y.Z
@@ -904,7 +906,8 @@ def _bump_landing(config: Config, version: str) -> tuple[list[str], list[str]]:
 
 def bump(config: Config, version: str, wait: bool = True) -> int:
     """Moves the app to Laching `version`: every pin `pin_sites` finds, the Package.resolved files, the submodule (to the
-    tag) and the landing page's package. Refuses while linked, or when origin has no such tag. Before it writes
+    tag) and the landing page's package. Refuses while linked, on uncommitted changes or a checkout not level with
+    origin's default branch (`_bump_alone`), or when origin has no such tag. Before it writes
     anything it waits until NuGet.org lists the packages it is about to pin (`_await_packages`), and stops with the app
     as it was when that doesn't come; `wait` False doesn't ask. Prints what changed and the pins; 1 when they still
     disagree."""
@@ -938,10 +941,12 @@ def bump(config: Config, version: str, wait: bool = True) -> int:
 def _bump_start(config: Config, version: str) -> tuple[str, Path, str, bool]:
     """`bump`'s first steps, which write nothing in the app: the version without its `v`, the submodule, the tag's
     commit on origin and whether the tag was fetched into the submodule (`_fetch_tag`). A PinError for a version that
-    isn't X.Y.Z, a linked app, one without the submodule, and a tag origin doesn't have."""
+    isn't X.Y.Z, a linked app, one whose bump would ride along with other work (`_bump_alone`), one without the
+    submodule, and a tag origin doesn't have."""
     version = _release_version(version)
     if linked := linked_to(config):
         raise PinError(f"linked to {linked}: run `companion.py unlink` first")
+    _bump_alone(config)
     tag = f"v{version}"
     submodule = _submodule(config)
     if submodule is None:
@@ -950,6 +955,51 @@ def _bump_start(config: Config, version: str) -> tuple[str, Path, str, bool]:
     # The tag is fetched first (the packages' version is read from it) and nothing moves until NuGet.org has them: the
     # submodule's checkout and every file are as they were when the wait gives up.
     return version, submodule, commit, _fetch_tag(config, submodule, tag)
+
+
+def _bump_alone(config: Config) -> None:
+    """Refuses, before anything moves, an app whose bump would ride along with other work: a bump rewrites the same pin
+    files every time, so two branches that each bump collide on all of them. It is a commit of its own, made where the
+    checkout is level with its origin's default branch (that branch, or one cut from its tip). So a PinError for
+    tracked changes not committed (the Laching submodule's own are `_fetch_tag`'s; untracked files stay out of it) and
+    for a checkout with commits the default branch hasn't (a feature branch, unpushed work) or behind it, after
+    fetching origin. An app outside Git is let through, and one without an origin is checked for changes alone."""
+    root = config.root
+    if git(root, "rev-parse", "--show-toplevel").returncode:
+        return
+    status = git(root, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty")
+    if status.returncode:
+        raise PinError(f"couldn't read the app's git status:\n{_tail(status)}")
+    if changed := [line[3:] for line in status.stdout.splitlines()]:
+        shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+        raise PinError(f"the app has uncommitted changes ({shown}), which the bump would mix with: commit or stash "
+                       "them first, so the bump is a commit of its own")
+    if git(root, "remote", "get-url", "origin").returncode:
+        return
+    fetch = git(root, "fetch", "--quiet", "origin")
+    if fetch.returncode:
+        raise PinError(f"couldn't fetch the app's origin, to compare the checkout with its default branch:\n"
+                       f"{_tail(fetch)}")
+    default = git(root, "rev-parse", "--abbrev-ref", "origin/HEAD").stdout.strip()
+    if not default.startswith("origin/") or default == "origin/HEAD":
+        default = next((name for name in ("origin/main", "origin/master")
+                        if not git(root, "rev-parse", "-q", "--verify", f"refs/remotes/{name}").returncode), "")
+    if not default:
+        raise PinError("can't tell the app's origin's default branch: `git remote set-head origin --auto`, then again")
+    counts = git(root, "rev-list", "--left-right", "--count", f"HEAD...{default}")
+    if counts.returncode:
+        raise PinError(f"couldn't compare the checkout with {default}:\n{_tail(counts)}")
+    ahead, behind = (int(count) for count in counts.stdout.split())
+    if not ahead and not behind:
+        return
+    branch = default.removeprefix("origin/")
+    where = git(root, "branch", "--show-current").stdout.strip() or "the detached HEAD"
+    off = "; ".join([f"{ahead} commit{'s' * (ahead > 1)} {default} hasn't"] * bool(ahead)
+                    + [f"{behind} commit{'s' * (behind > 1)} behind it"] * bool(behind))
+    raise PinError(f"{where} isn't level with {default} ({off}). A bump rewrites the same pin files every time, so "
+                   f"two branches that each bump collide on all of them: bump on {branch}'s tip (`git switch {branch} "
+                   f"&& git pull --ff-only`), or on a branch cut from it, as a commit of its own, then merge {branch} "
+                   "into the feature branch")
 
 
 def _release_version(version: str) -> str:

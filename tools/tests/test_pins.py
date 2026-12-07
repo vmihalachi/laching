@@ -259,6 +259,72 @@ class BumpTests(PinsTestCase):
         self.assertIn("uncommitted changes", out)
         self.assertEqual(companion.load().get("laching.tag"), "v0.5.0")
 
+    def track(self) -> Path:
+        """The app as a Git repository, everything committed on main (NOTES.md too), with an origin (a bare clone next
+        to it) whose default branch is main; that origin."""
+        (self.root / "NOTES.md").write_text("notes\n", "utf8")
+        git(self.root, "init", "-q")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "app")
+        origin = self.root.parent / "app-origin.git"
+        git(self.root.parent, "clone", "-q", "--bare", str(self.root), str(origin))
+        git(self.root, "remote", "add", "origin", str(origin))
+        git(self.root, "fetch", "-q", "origin")
+        git(self.root, "remote", "set-head", "origin", "main")
+        return origin
+
+    def assert_unmoved(self, before: dict[str, bytes]) -> None:
+        self.assertEqual(self.files(), before)
+        self.assertEqual(git(self.root / "laching", "describe", "--tags"), "v0.5.0")
+
+    def test_bump_refuses_uncommitted_work_in_the_app(self):
+        self.track()
+        (self.root / "NOTES.md").write_text("mine\n", "utf8")
+        before = self.files()
+        for staged in (False, True):
+            if staged:
+                git(self.root, "add", "NOTES.md")
+            code, out = self.cli("bump", "0.6.0")
+            self.assertEqual(code, 1, out)
+            self.assertIn("companion bump: the app has uncommitted changes (NOTES.md), which the bump would mix with",
+                          out)
+            self.assert_unmoved(before)
+        git(self.root, "stash", "-q")
+        (self.root / "scratch.txt").write_text("not the bump's\n", "utf8")  # untracked: no part of a bump commit
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(git(self.root / "laching", "describe", "--tags"), "v0.6.0")
+        self.assertIn("?? scratch.txt", git(self.root, "status", "--porcelain"))
+
+    def test_bump_refuses_a_checkout_not_level_with_origins_default_branch(self):
+        origin = self.track()
+        git(self.root, "switch", "-q", "-c", "feature")
+        (self.root / "NOTES.md").write_text("a feature\n", "utf8")
+        git(self.root, "commit", "-q", "-am", "A feature")
+        before = self.files()
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 1, out)
+        self.assertIn("companion bump: feature isn't level with origin/main (1 commit origin/main hasn't)", out)
+        self.assertIn("two branches that each bump collide on all of them", out)
+        self.assert_unmoved(before)
+        git(self.root, "switch", "-q", "main")
+        # Another bump, or any change, merged on origin since this checkout last fetched: bump fetches to see it.
+        other = self.root.parent / "other-clone"
+        git(self.root.parent, "clone", "-q", str(origin), str(other))
+        (other / "NOTES.md").write_text("merged elsewhere\n", "utf8")
+        git(other, "commit", "-q", "-am", "Merged elsewhere")
+        git(other, "push", "-q", "origin", "main")
+        before = self.files()
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 1, out)
+        self.assertIn("main isn't level with origin/main (1 commit behind it)", out)
+        self.assert_unmoved(before)
+        git(self.root, "merge", "-q", "--ff-only", "origin/main")
+        git(self.root, "switch", "-q", "-c", "laching-0.6.0")  # a branch of its own, cut from the default branch's tip
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(companion.load().get("laching.tag"), "v0.6.0")
+
     def test_bump_keeps_crlf_line_endings(self):
         csproj = self.root / "windows/Fixture.Core/Fixture.Core.csproj"
         csproj.write_bytes(csproj.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
@@ -706,6 +772,35 @@ class BumpTests(PinsTestCase):
         self.assertEqual(usage.returncode, 2)
         self.assertIn("bump-apps.sh --no-wait 0.9.1", usage.stderr)
         self.assertIn("bump-apps.sh --report", self.bump_apps("--help").stdout, "the usage's last line")
+
+    @unittest.skipIf(WINDOWS, NO_SHEBANG)
+    def test_bump_apps_moves_no_app_on_a_feature_branch_or_with_uncommitted_work(self):
+        self.track()
+        self.fake_verify("")
+        git(self.root, "add", "scripts/verify.sh")
+        git(self.root, "commit", "-q", "-m", "Its checks")
+        git(self.root, "push", "-q", "origin", "main")
+        tools = self.newest_checkout()
+        git(tools.parent, "fetch", "-q", "origin", "tag", "v0.6.0")
+        git(self.root, "switch", "-q", "-c", "feature")
+        (self.root / "NOTES.md").write_text("a feature\n", "utf8")
+        before = self.files()
+        for committed in (False, True):
+            if committed:
+                git(self.root, "commit", "-q", "-am", "A feature")
+                before = self.files()
+            result = self.bump_apps("--no-wait", "0.6.0", str(self.root), tools=tools)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("bump failed    app", result.stdout)
+            self.assertIn("feature isn't level with origin/main" if committed else "the app has uncommitted changes",
+                          result.stderr)
+            self.assertNotIn("pure ", result.stdout, "no pure suites for an app that didn't move")
+            self.assert_unmoved(before)
+        git(self.root, "switch", "-q", "main")
+        result = self.bump_apps("--no-wait", "0.6.0", str(self.root), tools=tools)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ok             app", result.stdout)
+        self.assertEqual(git(self.root / "laching", "describe", "--tags"), "v0.6.0")
 
     def test_bump_apps_finds_the_apps_next_to_its_checkout_but_not_worktrees(self):
         tools = self.newest_checkout()
