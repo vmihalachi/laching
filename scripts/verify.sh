@@ -38,7 +38,7 @@
 # held back and printed in the order queued, so a failure fails the run with the tail of its log, as a serial run's.
 # A run that checks the vectors are current does that first, beside the short checks that don't read conformance/ (the
 # regeneration empties its folders and writes them again); swift test, dotnet test, Gradle, the fixture art and the
-# long ones that don't read them (the tools tests, web/) after.
+# long ones that don't read them (the tools tests, @laching/landing, web/) after.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -212,8 +212,9 @@ if touched "$kotlin"; then
   fi
 fi
 # The vectors' check regenerates conformance/, which swift test, dotnet test, Gradle and the fixture art read: when it
-# runs, they wait for it, and the short checks that don't read the vectors run beside it. The tools tests and web/'s
-# don't read them either, but take minutes: they run after, beside swift test, instead of holding it back.
+# runs, they wait for it, and the short checks that don't read the vectors run beside it. The tools tests, the landing
+# kit's (its npm ci first in a fresh worktree) and web/'s don't read them either, but can outlast it: they run after,
+# beside swift test, instead of holding it back.
 vectors=0
 [ "$fast" = 1 ] || [ "$darwin" = 0 ] || ! touched "$swift|^conformance/" || vectors=1
 queue_tools() {
@@ -240,17 +241,20 @@ queue_web() {
     else skip "dotnet test (web): needs the .NET SDK"; fi
   fi
 }
-[ "$vectors" = 1 ] || queue_tools
-if touched "$landing"; then
-  if has npm; then queue landing "@laching/landing (types, lint, tests)" landing_check
-  else skip "@laching/landing: needs Node 24 and npm"; fi
-fi
+queue_landing() {
+  if touched "$landing"; then
+    if has npm; then queue landing "@laching/landing (types, lint, tests)" landing_check
+    else skip "@laching/landing: needs Node 24 and npm"; fi
+  fi
+}
+[ "$vectors" = 1 ] || { queue_tools; queue_landing; }
 if [ "$fast" = 0 ]; then
   if [ "$vectors" = 1 ]; then
     # The vectors are current (or regenerated) before the checks that read them start.
     queue swift "conformance vectors current" vectors_current
     run_queued
     queue_tools
+    queue_landing
   fi
   queue_web
   if touched "$swift|^conformance/"; then
