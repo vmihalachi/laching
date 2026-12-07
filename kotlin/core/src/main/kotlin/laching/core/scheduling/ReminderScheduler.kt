@@ -240,8 +240,9 @@ public class ReminderScheduler(
      *   from there, so the fired dates fall behind the planned ones.
      * - [nextFireDate] is null or after [from], and no reminder is held ([isHolding]). One at or before [from] is
      *   fired by the first call, a reminder at [from] that the plan leaves out.
-     * - With jitter, a [pausedUntil] in the range ends inside the active hours. [tick] draws an interval when a pause
-     *   ends and drops it when the hours aren't active, where the plan draws none, so every later interval differs.
+     * - With jitter, any [pausedUntil] not after [until] ends inside the active hours, where one at or before [from]
+     *   ends at [from]. [tick] ends a pause at its first call at or after [pausedUntil], draws an interval there and
+     *   drops it when the hours aren't active, where the plan draws none, so every later interval differs.
      *
      * Run less often, say only at the planned dates, it draws at other instants and drifts from the plan: a fire date
      * set before quiet or inactive hours is still pending after them, so the next call fires it and draws the next
