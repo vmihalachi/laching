@@ -1092,6 +1092,55 @@ class LachingVerifyTests(unittest.TestCase):
         self.assertEqual(seen(LACHING_VERIFY_SERIAL="1"), {"1"})
 
     @unittest.skipIf(WINDOWS, "verify-lib.sh runs the queued checks one after another under Git Bash")
+    def test_landing_does_not_hold_back_swift_test_behind_the_vectors_check(self):
+        """@laching/landing doesn't read conformance/, so it runs after the vectors check, beside swift test, rather
+        than beside the vectors check: swift test starts once the vectors check ends, however long the kit takes (in a
+        fresh worktree its npm ci). Every fake appends to one log; the kit's takes two seconds."""
+        temp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, temp)
+        repo, fakes, log = temp / "repo", temp / "bin", temp / "calls.log"
+        # The version sources too, so the run passes on them and its status is the checks'.
+        for path in ("scripts/verify.sh", "tools/verify-lib.sh", "Sources/LachingCore/Laching.swift",
+                     "kotlin/gradle.properties", "README.md", "site/index.html", "dotnet/Directory.Build.props",
+                     "web/Directory.Build.props"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(TOOLS.parent / path, repo / path)
+
+        def script(path: Path, body: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\n" + body, "utf8")
+            path.chmod(0o755)
+
+        # The repository's own scripts the checks run, committed so they aren't changes themselves.
+        script(repo / "scripts" / "conformance.sh", 'echo "vectors start" >>"$LOG"\necho "vectors end" >>"$LOG"\n')
+        script(repo / "scripts" / "fixture-art.sh", "exit 0\n")
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repo")
+        for path in ("Sources/LachingCore/A.swift", "tools/landing/src/a.ts"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text("\n", "utf8")
+        # A Mac, so the vectors are checked; npm for the kit (no node_modules: its npm ci), whose tsc is the slow step.
+        script(fakes / "uname", "echo Darwin\n")
+        script(fakes / "xcrun", "exit 0\n")
+        script(fakes / "swift", 'echo "swift $*" >>"$LOG"\n')
+        script(fakes / "python3", "exit 0\n")
+        script(fakes / "npm", "exit 0\n")
+        script(fakes / "npx", 'case "$1" in tsc) echo "landing start" >>"$LOG"; sleep 2; echo "landing end" >>"$LOG" ;; esac\n')
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "LACHING_VERIFY_"))}
+        env.update(PATH=os.pathsep.join([str(fakes), env["PATH"]]), LOG=str(log))
+
+        result = subprocess.run(["bash", "scripts/verify.sh"], cwd=repo, env=env, capture_output=True, encoding="utf8")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertIn("ok    @laching/landing (types, lint, tests)\n", result.stdout)
+        calls = log.read_text("utf8").splitlines()
+        for call in ("vectors end", "swift test", "landing end"):
+            self.assertEqual(calls.count(call), 1, calls)
+        self.assertGreater(calls.index("swift test"), calls.index("vectors end"), calls)
+        self.assertLess(calls.index("swift test"), calls.index("landing end"), f"swift test waited for the kit: {calls}")
+
+    @unittest.skipIf(WINDOWS, "verify-lib.sh runs the queued checks one after another under Git Bash")
     def test_the_slow_checks_run_side_by_side_and_a_failure_still_fails_the_run(self):
         """dotnet/'s tests and web/'s run at once: each fake `dotnet test` waits for the other to start. A failure
         fails the run with the end of its log, and the other check is still reported."""
