@@ -67,6 +67,31 @@ public sealed class RiggedCharacterTests
         Assert.Equal(sink, pose.Sink, 9);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void ASwayPeriodOfZeroKeepsTheHeadAtItsDroop(double sway)
+    {
+        // A mood that never sways may give its period as 0: the head stays at the droop, and no transform is NaN.
+        var art = Fixture.Vector;
+        var moods = new Dictionary<Mood, MoodRig>(art.Rig.Moods)
+        {
+            [Mood.Shushed] = art.Rig.Moods[Mood.Shushed] with { Sway = sway, SwayPeriod = 0 },
+        };
+        var still = new RiggedCharacter(art with { Rig = art.Rig with { Moods = moods } });
+        foreach (var time in new[] { 0, 1.5 })
+        {
+            var pose = still.Pose(Mood.Shushed, time);
+            Assert.Equal(14, pose.HeadAngle);
+            foreach (var layer in still.Layers(pose))
+            {
+                var (a, b, c, d, tx, ty) = layer.Transform.Affine;
+                Assert.All(new[] { a, b, c, d, tx, ty }, value => Assert.True(double.IsFinite(value), layer.Name));
+            }
+        }
+        Assert.Equal(14, still.StillPose(Mood.Shushed).HeadAngle);
+    }
+
     [Fact]
     public void BlinkSchedule()
     {
