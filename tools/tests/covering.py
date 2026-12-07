@@ -79,30 +79,41 @@ COVERS: dict[str, tuple[str, ...]] = {
     "Tests/Fixtures/*": ("test_character",),
     # The repository's own files verify.sh sends here: test_release runs release.sh, verify.sh --version and
     # release.yml's plan step, test_covering verify.sh --fast, test_scripts its web checks; fixture-art.sh compiles the
-    # fixture skins.
+    # fixture skins. test_windows reads every workflow (none holds a copy of the SDK check), so each one below names it.
     "scripts/release.sh": ("test_release",),
     "scripts/verify.sh": ("test_covering", "test_release", "test_scripts.LachingVerifyTests"),
     "scripts/fixture-art.sh": ("test_character",),
-    ".github/workflows/release.yml": ("test_release", "test_windows"),  # test_windows reads its SDK check
-    ".github/workflows/tools.yml": ("test_covering",),  # whose paths test_covering checks against COVERS
+    ".github/workflows/release.yml": ("test_release", "test_windows"),
+    ".github/workflows/tools.yml": ("test_covering", "test_windows"),  # whose paths test_covering checks against COVERS
     ".github/hooks/laching.json": ("test_conform",),  # under the tool events' names conform asks of an app
     # The reusable Windows workflows, whose steps test_windows runs (ci-package.ps1's) or reads (the SDK check).
     ".github/workflows/windows-app.yml": ("test_windows",),
     ".github/workflows/windows-release.yml": ("test_windows",),
     ".github/workflows/windows-core.yml": ("test_ci_windows_core", "test_windows"),
-    # Laching's own workflows whose SDK check test_windows reads, and the reusable Mac workflow test_ci_macos reads.
-    ".github/workflows/dotnet.yml": ("test_windows",),
-    ".github/workflows/web.yml": ("test_windows",),
-    ".github/workflows/macos-app.yml": ("test_ci_macos",),
+    # The reusable Mac workflow test_ci_macos reads, and every other workflow, which test_windows reads (dotnet.yml's
+    # and web.yml's SDK check among them).
+    ".github/workflows/macos-app.yml": ("test_ci_macos", "test_windows"),
+    ".github/workflows/*.yml": ("test_windows",),
     # Laching's own Stop hook, which test_hook loads.
     ".claude/hooks/validate.py": ("test_hook",),
     # Laching's own pre-commit hook, which test_githooks commits through.
     ".githooks/*": ("test_githooks",),
-    # The packages' READMEs and the build files that pack them: test_release checks that every link is absolute.
+    # The packages' READMEs and the build files that pack them: test_release checks that every link is absolute, and
+    # copies the projects for release.sh's nuget and web checks.
     "dotnet/README.md": ("test_release.PackedReadmeTests",),
     "web/README.md": ("test_release.PackedReadmeTests",),
     "dotnet/Directory.Build.targets": ("test_release",),
     "web/Directory.Build.targets": ("test_release",),
+    "dotnet/*/*.csproj": ("test_release",),
+    "web/src/*/*.csproj": ("test_release",),
+    # The version files test_release copies for release.sh's plan and bump (test_release.COPIED).
+    "Sources/LachingCore/Laching.swift": ("test_release",),
+    "kotlin/gradle.properties": ("test_release",),
+    "README.md": ("test_release",),
+    "site/index.html": ("test_release",),
+    "dotnet/Directory.Build.props": ("test_release",),
+    "web/Directory.Build.props": ("test_release",),
+    "web/Directory.Packages.props": ("test_release",),
 }
 
 

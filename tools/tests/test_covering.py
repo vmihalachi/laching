@@ -92,14 +92,28 @@ class CoveringTests(unittest.TestCase):
 
     def test_every_repository_file_a_test_reads_outside_tools_is_mapped_to_it(self):
         # A file outside tools/ that a test reads but COVERS leaves out runs no tools test when it alone changes: the
-        # previous test only sees the files already mapped. Read as `REPO / "a" / "b"` (or TOOLS.parent), and the
-        # workflows a test names when it reads the repository's .github/workflows.
+        # previous test only sees the files already mapped. Read as `REPO / "a" / "b"` (or TOOLS.parent), as a glob in
+        # such a folder (`(REPO / "a").glob("*/*.b")`, or through a name bound to it), as `REPO / name for name in
+        # NAMES` over a tuple of the module's, and the workflows a test names when it reads the repository's
+        # .github/workflows.
+        root = r'(?:\bREPO|\bTOOLS\.parent)((?:\s*/\s*"[^"]+")+)'
         named_only = {("test_hook", "scripts/verify.sh")}  # a path handed to validate.py's command(), never read
         for test in sorted(HERE.glob("test_*.py")):
             text, module = test.read_text("utf8"), test.stem
             read = set()
-            for chain in re.findall(r'(?:\bREPO|\bTOOLS\.parent)((?:\s*/\s*"[^"]+")+)', text):
+            folders = {name: chain for name, chain in re.findall(rf"^\s*(\w+) = {root}\s*$", text, re.M)}
+            for chain in re.findall(root, text):
                 read.add("/".join(re.findall(r'"([^"]+)"', chain)))
+            globs = re.findall(rf'\({root}\)\.r?glob\("([^"]+)"\)', text)
+            globs += [(folders[name], pattern) for name, pattern in re.findall(r'\b(\w+)\.r?glob\("([^"]+)"\)', text)
+                      if name in folders]
+            for chain, pattern in globs:
+                folder = "/".join(re.findall(r'"([^"]+)"', chain))
+                read |= {path.relative_to(REPO).as_posix() for path in (REPO / folder).glob(pattern)}
+            for names in re.findall(r"\bREPO\s*/\s*(\w+) for \1 in ([A-Z_]+)\b", text):
+                listed = re.search(rf"^{names[1]} = \((.*?)\)$", text, re.M | re.S)
+                self.assertIsNotNone(listed, f"{module}'s {names[1]}, as this test reads it")
+                read |= set(re.findall(r'"([^"]+)"', listed[1]))
             if re.search(r'(?:\bREPO|\bTOOLS\.parent)\s*/\s*"\.github/workflows"', text):
                 read |= {f".github/workflows/{name}" for name in re.findall(r'"([\w-]+\.yml)"', text)}
             for path in sorted(read):
@@ -109,6 +123,14 @@ class CoveringTests(unittest.TestCase):
                     covers = covering.covering([path])
                     self.assertIsNot(covers, covering.ALL, f"{path}: map it in covering.COVERS")
                     self.assertIn(module, {name.split(".")[0] for name in covers}, f"{path}: COVERS names {covers}")
+
+    def test_the_reads_check_sees_globs_and_listed_names(self):
+        # What the check above must find, so that a change to how the tests read files doesn't leave it seeing nothing.
+        self.assertIn('workflows = REPO / ".github/workflows"', (HERE / "test_windows.py").read_text("utf8"))
+        self.assertIn('workflows.glob("*.yml")', (HERE / "test_windows.py").read_text("utf8"))
+        self.assertIn("REPO / name for name in " + "COPIED", (HERE / "test_release.py").read_text("utf8"))
+        self.assertEqual(covering.covering([".github/workflows/winui-canary.yml"]), ["test_windows"])
+        self.assertEqual(covering.covering(["dotnet/Laching.Core/Laching.Core.csproj", "README.md"]), ["test_release"])
 
     def test_every_file_the_landing_tests_read_outside_the_kit_runs_them(self):
         # voice.test.ts reads the apps' beat from PhraseTiming.swift: a change to that file that neither verify.sh's
