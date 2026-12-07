@@ -515,9 +515,17 @@ that never came up, or a platform whose capture stopped, is a problem for each o
 makes one sheet per screen, language and theme (desktops on top, devices below, one height per row) and an
 `index.html` to flip through them; `diff --against NAME` and `accept NAME` keep a perceptual hash per image, so a
 review looks only at what changed. Needs Python 3.11 or later with Pillow 13 or later (older Pillows have heap
-overflows, and macOS's `/usr/bin/python3` is 3.9, which no fixed Pillow supports): without them it stops with the
-command to run, for example `/opt/homebrew/bin/python3.14 -m pip install --user --break-system-packages 'Pillow>=13'`,
-then `/opt/homebrew/bin/python3.14 laching/tools/screens.py capture`. It never runs another Python instead.
+overflows, and macOS's `/usr/bin/python3` is 3.9, which no fixed Pillow supports), so run it with a venv's python,
+which works under `-I` too:
+
+```sh
+/opt/homebrew/bin/python3.14 -m venv ~/.venvs/screens && ~/.venvs/screens/bin/python -m pip install 'Pillow>=13'
+~/.venvs/screens/bin/python laching/tools/screens.py capture
+```
+
+Without them it stops with one line naming the command to run (that venv for an older Python, or for one run with
+`-I` or `-s`, where pip `--user`'s Pillow never loads; this Python's own pip otherwise). It never runs another Python
+instead.
 
 ## `install-dev.sh` and `dev-icon.swift`
 

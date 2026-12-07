@@ -982,6 +982,15 @@ class PillowTests(unittest.TestCase):
         patcher = mock.patch.object(screens.subprocess, "run", side_effect=AssertionError("no other Python asked"))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Whatever runs the tests (the runner's /usr/bin/python3, a venv, -I): the messages depend on none of it.
+        for name, value in (("executable", "/usr/local/bin/python3.14"), ("prefix", "/usr/local"),
+                            ("base_prefix", "/usr/local")):
+            patcher = mock.patch.object(screens.sys, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(screens, "user_site", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def stop(self, python: tuple, pillow: str | None) -> str:
         with self.assertRaises(SystemExit) as stop:
@@ -1016,12 +1025,30 @@ class PillowTests(unittest.TestCase):
             self.assertIn(" -m pip install --upgrade ", message)
             self.assertTrue(message.endswith(" 'Pillow>=13'"), message)
 
+    def test_without_the_user_site_the_command_is_a_venv(self):
+        # Under -I or -s (sys.flags.no_user_site) pip --user's Pillow is never imported, so that command would loop.
+        venv = "~/.venvs/screens"
+        with mock.patch.object(screens, "user_site", return_value=False):
+            for pillow in (None, "12.3.0"):
+                message = self.stop((3, 14, 8), pillow)
+                self.assertNotIn("--user", message)
+                self.assertIn("(-I or -s)", message)
+                self.assertIn(f"/usr/local/bin/python3.14 -m venv {venv} && {venv}/bin/python -m pip install "
+                              "'Pillow>=13'", message)
+                self.assertIn(f"run this file with {venv}/bin/python", message)
+            with mock.patch.object(screens.sys, "prefix", "/venv"):  # a venv's own site-packages are always read
+                self.assertTrue(self.stop((3, 14, 8), None).endswith(" -m pip install 'Pillow>=13'"))
+
     def test_macos_own_python_stops_without_running_another(self):
-        message = self.stop((3, 9, 6), "11.3.0")
+        with mock.patch.object(screens.sys, "executable", "/usr/bin/python3"):
+            message = self.stop((3, 9, 6), "11.3.0")
         self.assertIn("needs Python 3.11 or later", message)
-        self.assertIn("is 3.9.6", message)
-        self.assertIn("/opt/homebrew/bin/python3.14 -m pip install --user --break-system-packages 'Pillow>=13'", message)
-        self.assertNotIn("/usr/bin/python3 ", message)
+        self.assertIn("/usr/bin/python3 is 3.9.6: ", message)
+        fix = message.split("/usr/bin/python3 is 3.9.6: ", 1)[1]
+        self.assertIn("/opt/homebrew/bin/python3.14 -m venv ~/.venvs/screens && ~/.venvs/screens/bin/python -m pip "
+                      "install 'Pillow>=13'", fix)
+        self.assertIn("~/.venvs/screens/bin/python laching/tools/screens.py", fix)
+        self.assertNotIn("/usr/bin/python3", fix)
         self.assertIn("needs Python 3.11 or later", self.stop((3, 10, 14), None))
 
     def test_the_source_names_no_fallback_python(self):
