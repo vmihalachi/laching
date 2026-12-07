@@ -38,7 +38,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`store/push.py`](#storepushpy) | The store listing to App Store Connect. |
 | [`store/import.py`](#storeimportpy) | A Partner Center import folder, in parts. |
 | [`store/push-microsoft.py`](#storepush-microsoftpy) | The Microsoft Store through the Partner Center submission API. |
-| [`store/push-google.py`](#storepush-googlepy) | Google Play through the Play Developer API. |
+| [`store/push-google.py`](#storepush-googlepy) | Google Play through the Play Developer API: the listing, and a bundle to a track. |
 | [`landing/`](#landing) | `@laching/landing`, a landing page's plumbing as Vite plugins, on npm. |
 | [`hooks/hook.py`](#hookshookpy) | Agent guardrails. |
 | [`skills/`](#skills) | The generic agent skills an app links next to its own. |
@@ -660,10 +660,23 @@ the listing text, screenshots and art into a new submission from the last publis
 
 ### `store/push-google.py`
 
-Google Play through the Play Developer API (`push-google.py status|prepare`: the listing text in every language, the
-icon, feature graphic and phone and tablet screenshots in one edit, and `store.apple.iaps` as one-time products priced
-in USD and converted per region; dry run without `--apply`; `store.google.packageName`; a service account's JSON key,
-set up as `store/google-api-setup.md` says).
+Google Play through the Play Developer API (`push-google.py status|prepare|release`; dry run without `--apply`;
+`store.google.packageName`; a service account's JSON key, set up as `store/google-api-setup.md` says).
+
+- `prepare [--only text,graphics,products] [lang ...]`: the listing text in every language, the icon, feature graphic
+  and phone and tablet screenshots in one edit, and `store.apple.iaps` as one-time products priced in USD and converted
+  per region.
+- `release <bundle.aab> --track <track> [--rollout <percent> | --draft]`: in one edit, uploads the signed app bundle
+  (`edits.bundles.upload`) and sets the track's release to its version code (`edits.tracks.update`): to every user of
+  the track (`--rollout 100`, the default: status `completed`), to a percentage of them (a staged rollout: `inProgress`
+  with `userFraction`; run it again with a higher number to raise it) or as a draft. `--track` has no default and has
+  to be a track `status` lists. A bundle Google Play already has, by its SHA-256, isn't uploaded again, so the same
+  file goes on to a second track; a track that already has the release is left alone and nothing is committed. The dry
+  run asks Google Play for the tracks and the bundles and writes nothing; without credentials it reads the file alone.
+- `status`: the languages, graphics, tracks with their releases, and products Google Play has.
+
+It never uploads an app's first bundle (the API refuses an app until Play Console has had one by hand), writes no
+release notes, names no release, and never halts or removes one. The skill is `release-android`.
 
 ## `landing/`
 
@@ -787,8 +800,9 @@ neither does any stop for 50 minutes after that skip.
 ## `skills/`
 
 `localization`, `add-phrase`, `add-setting`, `conformance`, `voice`, `windows-port`, `release-mac`, `release-ios` (a
-universal app's iPhone and iPad version), `release-windows`, `review-invariants`, `landing-copy` (what the landing page
-says when a platform, store or purchase changes, then `laching-landing check`).
+universal app's iPhone and iPad version), `release-windows`, `release-android` (an app with an `android` section: the
+bundle to a Google Play track), `review-invariants`, `landing-copy` (what the landing page says when a platform, store
+or purchase changes, then `laching-landing check`).
 
 They read the app's prose from its `DESIGN.md` (the character's voice, the glossary, the palette) and from
 `.agents/notes/<skill>.md` when present (voices chosen, the team ID, who reviews which language), and each

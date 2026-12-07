@@ -1,9 +1,9 @@
 # Set up Google Play Developer API access (one time)
 
 This lets `laching/tools/store/push-google.py` upload the Play store listing (text, icon, feature graphic, screenshots)
-and the one-time products without pasting them into Play Console. You do it once; it takes about 10 minutes. At the
-end you'll have one file: a service account's **JSON key**. The key is secret: keep it out of chats, screenshots and
-every repository.
+and the one-time products without pasting them into Play Console, and release an app bundle to a track. You do it
+once; it takes about 10 minutes. At the end you'll have one file: a service account's **JSON key**. The key is secret:
+keep it out of chats, screenshots and every repository.
 
 **One service account can serve every app on your developer account.** Each app's `companion.json` picks the app by
 its package name (`store.google.packageName`), and the key sits in your user folder. For a second app, only invite the
@@ -37,7 +37,9 @@ organization has to allow it for this project first.
 1. Open https://play.google.com/console → **Users and permissions** → **Invite new users**.
 2. Paste the service account's email.
 3. Under **App permissions**, add the app, and give it at least **Store presence** (edit store listing, pricing and
-   distribution) and **Monetize** (manage products and subscriptions), or **Admin** to keep it simple.
+   distribution) and **Monetize** (manage products and subscriptions), or **Admin** to keep it simple. For
+   `push-google.py release` it also needs **Release apps to testing tracks**, and **Release to production, exclude
+   devices, and use Play App Signing** when it should release to production too.
 4. Click **Invite user**. There's no email to accept: it works at once, though Google says it can take up to a day.
 
 ## Step 5. Check it
@@ -48,6 +50,6 @@ From the app's root:
 python3 laching/tools/store/push-google.py status
 ```
 
-It lists the languages, graphics and products Play Console has. An error that the app isn't found usually means Play
-Console hasn't had an app bundle yet: the API only knows an app once one bundle has been uploaded by hand (an internal
-test release is enough).
+It lists the languages, graphics, tracks and products Play Console has. An error that the app isn't found usually
+means Play Console hasn't had an app bundle yet: the API only knows an app once one bundle has been uploaded by hand
+(an internal test release is enough). Every later bundle can go through `push-google.py release`.

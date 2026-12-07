@@ -114,7 +114,7 @@ What each tool does: [`tools/README.md`](../tools/README.md).
    Junie look for them:
 
    ```sh
-   for s in localization add-phrase add-setting conformance voice windows-port release-mac release-ios release-windows review-invariants landing-copy; do
+   for s in localization add-phrase add-setting conformance voice windows-port release-mac release-ios release-windows release-android review-invariants landing-copy; do
      ln -s "../../laching/tools/skills/$s" ".agents/skills/$s"
    done
    mkdir -p .claude/skills .github .junie
