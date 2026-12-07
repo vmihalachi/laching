@@ -1,0 +1,113 @@
+name: Code scanning
+
+# Code scanning in advanced setup (#259), in place of default setup, which analysed Swift on every pull request push:
+# a macOS runner and a full build, about 11 minutes, competing with swift.yml for macOS runners. The languages that need
+# no build (actions, C#, JavaScript/TypeScript, Python) still run on every pull request, on Linux, in a minute or two.
+# Swift runs on main only: on a push that changes the package's Swift (Package.swift, Sources/, Tests/ or this file),
+# every Monday, and on request. Default setup must be off for these uploads to be accepted (Settings, Code security,
+# CodeQL analysis); the categories are default setup's, so the alerts carry over.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's newer push cancels its older analysis. Main's runs never cancel one another: a push that skips Swift
+# must not cancel the analysis of an earlier one that changed it.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('codeql-{0}', github.ref) || format('codeql-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+          - actions
+          - csharp
+          - javascript-typescript
+          - python
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  # Whether a push to main changed the package's Swift. A schedule or a request always analyses it; a pull request never
+  # does. Diffing the two trees needs only them, so each is fetched one deep; a push whose `before` can't be fetched (a
+  # new branch, a rewritten one) counts as a change.
+  swift-changed:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Did the push change the package's Swift?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" != push ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git fetch --quiet --depth=1 origin "$BEFORE"; then
+            echo "$BEFORE can't be fetched: analysing Swift"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" \
+            | grep -E '^(Package\.swift$|Sources/|Tests/|\.github/workflows/codeql\.yml$)' || true)
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Swift changed since $BEFORE: Swift is not analysed"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  swift:
+    name: Analyze (swift)
+    needs: swift-changed
+    if: needs.swift-changed.outputs.changed == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: autobuild
+
+      - uses: github/codeql-action/autobuild@v4
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:swift
