@@ -214,6 +214,78 @@ describe("companionLanding", () => {
     ).not.toThrow();
   });
 
+  it("reads the scheme a theme-color meta's media selects, not the words it contains", () => {
+    /** The metas' colours after the script ran with `saved` as `localStorage.theme`, under `media` → colour metas. */
+    function painted(saved: string, metas: [media: string, color: string][]) {
+      const page = metas.map(([media, content]) => ({ name: "theme-color", media, content }));
+      new Function("localStorage", "document", themeScriptBody)(
+        { getItem: () => saved },
+        { documentElement: { dataset: {} }, querySelectorAll: () => page },
+      );
+      return page.map((meta) => meta.content);
+    }
+    // A negated media names the other scheme's word: "not dark" is the light meta, found first for neither theme.
+    const negated: [string, string][] = [
+      ["not (prefers-color-scheme: dark)", "#fff8e7"],
+      ["not (prefers-color-scheme: light)", "#1f1a14"],
+    ];
+    expect(painted("dark", negated)).toEqual(["#1f1a14", "#1f1a14"]);
+    expect(painted("light", negated)).toEqual(["#fff8e7", "#fff8e7"]);
+    // One negated, one plain.
+    const mixed: [string, string][] = [
+      ["not (prefers-color-scheme: dark)", "#fff8e7"],
+      ["(prefers-color-scheme: dark)", "#1f1a14"],
+    ];
+    expect(painted("dark", mixed)).toEqual(["#1f1a14", "#1f1a14"]);
+    expect(painted("light", mixed)).toEqual(["#fff8e7", "#fff8e7"]);
+    // Written without spaces, in capitals, or behind a media type: the same scheme. Each form is on the meta the
+    // chosen theme picks (the other one is plain), so a form the script can't read leaves both colours as they were.
+    for (const [theme, form] of [
+      ["dark", "(prefers-color-scheme:dark)"],
+      ["dark", "( prefers-color-scheme : dark )"],
+      ["dark", "(PREFERS-COLOR-SCHEME: DARK)"],
+      ["dark", "screen and (prefers-color-scheme: dark)"],
+      ["dark", "all and (prefers-color-scheme: dark)"],
+      ["dark", "only screen and (prefers-color-scheme: dark)"],
+      ["dark", "ONLY SCREEN AND (PREFERS-COLOR-SCHEME:DARK)"],
+      ["dark", "NOT (prefers-color-scheme: light)"],
+      ["light", "Screen And (Prefers-Color-Scheme: Light)"],
+      ["light", "not screen and (prefers-color-scheme:dark)"],
+    ] as const) {
+      const colors = { light: "#fff8e7", dark: "#1f1a14" };
+      const other = theme === "dark" ? "light" : "dark";
+      expect(
+        painted(theme, [
+          [`(prefers-color-scheme: ${other})`, colors[other]],
+          [form, colors[theme]],
+        ]),
+        form,
+      ).toEqual([colors[theme], colors[theme]]);
+    }
+    // `only` needs a media type before the feature; without one the media is invalid, so it is skipped.
+    expect(
+      painted("dark", [
+        ["only (prefers-color-scheme: dark)", "#1f1a14"],
+        ["(prefers-color-scheme: light)", "#fff8e7"],
+      ]),
+    ).toEqual(["#1f1a14", "#fff8e7"]);
+    // A media that names both words selects neither on its own: it is skipped, not guessed at.
+    expect(
+      painted("light", [
+        ["(prefers-color-scheme: dark), (prefers-color-scheme: light)", "#123456"],
+        ["(prefers-color-scheme: light)", "#fff8e7"],
+        ["(prefers-color-scheme: dark)", "#1f1a14"],
+      ]),
+    ).toEqual(["#fff8e7", "#fff8e7", "#fff8e7"]);
+    // A page whose metas the script can't read keeps their colours.
+    expect(
+      painted("dark", [
+        ["(prefers-color-scheme: dark) and (prefers-contrast: more)", "#000000"],
+        ["(min-width: 0)", "#fff8e7"],
+      ]),
+    ).toEqual(["#000000", "#fff8e7"]);
+  });
+
   it("gives the legal pages their canonical and alternates", () => {
     const result = render("/it/privacy/");
     expect(result.html).toContain("Niente lascia il tuo Mac.");

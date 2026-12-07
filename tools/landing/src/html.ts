@@ -172,8 +172,12 @@ export function renderTemplate(
 /**
  * The pre-paint theme script `companionLanding` puts in every page's head: the theme the visitor chose with the page's
  * toggle (`localStorage.theme`, "light" or "dark"; anything else is the system's) set as `data-theme` on `<html>`,
- * and every `theme-color` meta given the colour of the one whose `media` names that theme, so the browser bar
- * matches the page instead of the system's scheme from the first paint. With no choice saved it changes nothing; the
- * home page's own script keeps both in step when the toggle changes the theme.
+ * and every `theme-color` meta given the colour of the one whose `media` selects that theme, so the browser bar
+ * matches the page instead of the system's scheme from the first paint. A `media` is read as one
+ * `prefers-color-scheme: light|dark` feature, optionally behind `screen and` or `all and` (themselves optionally behind
+ * `only`) and optionally behind `not` (which selects the other theme), in any case and spacing. Any other `media` (a
+ * list, a second feature, `only` with no media type) is skipped, and with no meta for the theme the metas keep their
+ * colours. With no choice saved it changes nothing; the home page's own script keeps both in step when the toggle
+ * changes the theme.
  */
-export const themeScript = `<script>try { const theme = localStorage.getItem("theme"); if (theme === "light" || theme === "dark") { document.documentElement.dataset.theme = theme; const metas = [...document.querySelectorAll('meta[name="theme-color"]')]; const color = metas.find((meta) => meta.media.includes(theme))?.content; if (color) for (const meta of metas) meta.content = color; } } catch {}</script>`;
+export const themeScript = String.raw`<script>try { const theme = localStorage.getItem("theme"); if (theme === "light" || theme === "dark") { document.documentElement.dataset.theme = theme; const metas = [...document.querySelectorAll('meta[name="theme-color"]')]; const color = metas.find((meta) => { const match = /^\s*(?:(not)\s+|only\s+(?=(?:all|screen)\s))?(?:(?:all|screen)\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)\s*$/.exec(meta.media.toLowerCase()); return match !== null && (match[2] === theme) !== (match[1] !== undefined); })?.content; if (color) for (const meta of metas) meta.content = color; } } catch {}</script>`;
