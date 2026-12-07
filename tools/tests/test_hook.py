@@ -134,6 +134,42 @@ class PreToolUse(HookTestCase):
         self.assertTrue(self.blocked("Bash", command="cat voices/Voice/manifest.json"))
         self.assertFalse(self.blocked("Edit", file_path=str(outside / "notes.txt")))
 
+    def test_folder_below_a_named_folder_through_a_symlink(self):
+        """A symlink out of the root below a folder companion.json names (a real voices/ whose Voice links to a
+        voices repository beside the app) still guards that folder's files, through the link and through the real
+        path, as under a plain voices/Voice."""
+        outside = Path(self.tmp) / "voices-repo"
+        (outside / "it" / "clown").mkdir(parents=True)
+        (outside / "manifest.json").write_text("{}", "utf8")
+        (self.root / "voices").mkdir()
+        try:
+            (self.root / "voices" / "Voice").symlink_to(outside, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        for folder in (self.root / "voices" / "Voice", outside):
+            for tool, name, why in (("Edit", "manifest.json", "voice.py"), ("Read", "manifest.json", "voice.py"),
+                                    ("Write", "it/clown/hello.m4a", "voice.py render")):
+                path = folder / name
+                done = self.run_hook("pre", {"session_id": "t", "tool_name": tool, "tool_input": {"file_path": str(path)}})
+                self.assertEqual(done.returncode, 2, f"{tool} {path}: {done.stdout}{done.stderr}")
+                self.assertIn("voices/Voice/", done.stderr)
+                self.assertIn(why, done.stderr)
+        self.assertTrue(self.blocked("Bash", command="cat voices/Voice/manifest.json"))
+        self.assertFalse(self.blocked("Edit", file_path=str(outside / "notes.txt")))
+        self.assertFalse(self.blocked("Edit", file_path=str(self.root / "voices" / "notes.txt")))
+
+    def test_link_deeper_below_a_named_folder(self):
+        """A link out of the root deeper down (voices/Voice/it out of a real voices/Voice) guards through the link."""
+        outside = Path(self.tmp) / "voices-repo"
+        (outside / "it" / "clown").mkdir(parents=True)
+        (self.root / "voices" / "Voice").mkdir(parents=True)
+        try:
+            (self.root / "voices" / "Voice" / "it").symlink_to(outside / "it", target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        self.assertTrue(self.blocked("Write", file_path=str(self.root / "voices/Voice/it/clown/hello.m4a")))
+        self.assertFalse(self.blocked("Write", file_path=str(self.root / "voices/Voice/it/../notes.txt")))
+
     def test_bash(self):
         xcstrings = "macos/Fixture/Resources/Localizable.xcstrings"
         self.assertTrue(self.blocked("Bash", command=f"cat {xcstrings}"))

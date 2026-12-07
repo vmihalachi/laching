@@ -68,7 +68,8 @@ import companion  # noqa: E402
 ROOT = Path(".")
 CONFIG = None
 NAMES: dict = {}
-LINKS: dict = {}  # where a folder companion.json names leads when it links out of the root → its root-relative name
+LINKS: dict = {}  # where a folder companion.json names, or one right inside it, leads out of the root → its name
+NAMED: set = set()  # the paths in the root companion.json names (`InRoot.path`), for `link_below`
 L10N = ""
 GUARDED: list = []  # (pattern, why, blocks reads, blocks edits)
 I18N = None
@@ -118,13 +119,34 @@ class InRoot(companion.Config):
     def path(self, dotted, base=None):
         resolved = super().path(dotted, base)
         if resolved is None or resolved.is_relative_to(self.root):
+            if resolved is not None:
+                NAMED.add(resolved)
             return resolved
         folder = self.path(base) if base else self.root
         kept = Path(os.path.normpath(folder / self.get(dotted)))
         if not kept.is_relative_to(self.root):  # outside the checkout as companion.json writes it, too
             return resolved
         LINKS[resolved] = kept.relative_to(self.root).as_posix()
+        NAMED.add(kept)
         return kept
+
+
+def link_below():
+    """Adds to `LINKS` each symlink right inside a folder companion.json names that leads out of the root (a real
+    voices/ whose Voice links to a voices repository beside the app), so a file there is guarded by its real path too.
+    One level, so the hook never walks an app's tree; `in_root` names a file through a deeper link."""
+    for folder in sorted(NAMED):
+        try:
+            entries = list(os.scandir(folder)) if folder.is_dir() else []
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                target = Path(entry.path).resolve() if entry.is_symlink() else None
+            except OSError:
+                continue
+            if target is not None and not target.is_relative_to(ROOT):
+                LINKS.setdefault(target, (folder / entry.name).relative_to(ROOT).as_posix())
 
 
 def setup(root=None):
@@ -134,6 +156,7 @@ def setup(root=None):
     root = Path(root or os.environ.get("CLAUDE_PROJECT_DIR") or companion.find_root())
     loaded = companion.load(root)
     LINKS.clear()
+    NAMED.clear()
     CONFIG = InRoot(loaded.data, loaded.root)
     ROOT = CONFIG.root
     NAMES = companion.derived(CONFIG)
@@ -211,6 +234,7 @@ def setup(root=None):
     BIG_LINES = int(CONFIG.get("hooks.bigFileLines", BIG_LINES) or 0)
     LONG_TOKENS = int(CONFIG.get("hooks.longSessionTokens", LONG_TOKENS) or 0)
     WAIT_SECONDS = int(CONFIG.get("hooks.foregroundSleepSeconds", WAIT_SECONDS) or 0)
+    link_below()
 
 
 def generators(tools, conformance):
@@ -273,13 +297,24 @@ def baseline(tools):
 
 def in_root(path):
     """`path`'s root-relative name with forward slashes, a file under a folder that links out of the root (`LINKS`)
-    included, through the link or its real path; None outside the checkout."""
+    included, through the link or its real path, and one through any other link in the root that leads out of it,
+    through the link; None outside the checkout."""
+    root = ROOT.resolve()
     resolved = Path(path).resolve()
-    if resolved.is_relative_to(ROOT.resolve()):
-        return resolved.relative_to(ROOT.resolve()).as_posix()
+    if resolved.is_relative_to(root):
+        return resolved.relative_to(root).as_posix()
     for target, name in LINKS.items():
         if resolved.is_relative_to(target):
             return (Path(name) / resolved.relative_to(target)).as_posix()
+    # The deepest folder on the given path that resolves in the root holds the link out (voices/Voice/it).
+    given = Path(path).absolute()
+    for below, folder in zip([given, *given.parents], given.parents):
+        place = folder.resolve()
+        if place.is_relative_to(root):
+            target = below.resolve()
+            if not resolved.is_relative_to(target):  # a `..` past the link
+                return None
+            return (place.relative_to(root) / below.name / resolved.relative_to(target)).as_posix()
     return None
 
 
