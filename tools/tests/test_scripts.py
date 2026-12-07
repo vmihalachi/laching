@@ -1122,6 +1122,57 @@ fi
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertRegex(result.stdout, r"dotnet test in (repo|web) ran alone")
 
+    @unittest.skipIf(WINDOWS, "verify-lib.sh runs the queued checks one after another under Git Bash")
+    def test_the_checks_that_read_the_vectors_start_after_the_vectors_check_ends(self):
+        """scripts/conformance.sh empties conformance/ and writes it again: swift test, dotnet test, Gradle and the
+        fixture art, which read it, start only once the vectors check has ended. Every fake appends to one log; the
+        vectors step takes a second, so a reader queued beside it would start before its end."""
+        temp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, temp)
+        repo, fakes, jdk, log = temp / "repo", temp / "bin", temp / "jdk", temp / "calls.log"
+        # The version sources too, so the run passes on them and its status is the checks'.
+        for path in ("scripts/verify.sh", "tools/verify-lib.sh", "Sources/LachingCore/Laching.swift",
+                     "kotlin/gradle.properties", "README.md", "site/index.html", "dotnet/Directory.Build.props",
+                     "web/Directory.Build.props"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(TOOLS.parent / path, repo / path)
+
+        def script(path: Path, body: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\n" + body, "utf8")
+            path.chmod(0o755)
+
+        # The repository's own scripts the checks run, committed so they aren't changes themselves.
+        script(repo / "scripts" / "conformance.sh", 'echo "vectors start" >>"$LOG"\nsleep 1\necho "vectors end" >>"$LOG"\n')
+        script(repo / "scripts" / "fixture-art.sh", 'echo "fixture art" >>"$LOG"\n')
+        script(repo / "kotlin" / "gradlew", 'echo "gradle $*" >>"$LOG"\n')
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repo")
+        for path in ("Sources/LachingCore/A.swift", "dotnet/A.cs", "kotlin/A.kt", "tools/a.py"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text("\n", "utf8")
+        # A Mac, so the vectors are checked: swift-format and swift test, dotnet, a JDK 17 for Gradle, the tools tests.
+        script(fakes / "uname", "echo Darwin\n")
+        script(fakes / "xcrun", "exit 0\n")
+        script(fakes / "swift", 'echo "swift $*" >>"$LOG"\n')
+        script(fakes / "dotnet", 'case " $* " in *" test "*) echo "dotnet test" >>"$LOG" ;; esac\n')
+        script(fakes / "python3", "exit 0\n")
+        script(jdk / "bin" / "java", """echo 'openjdk version "17.0.1"' >&2\n""")
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("GIT_", "LACHING_VERIFY_")) and key not in ("ANDROID_HOME", "ANDROID_SDK_ROOT")}
+        env.update(PATH=os.pathsep.join([str(fakes), env["PATH"]]), LOG=str(log), JAVA_HOME=str(jdk))
+
+        result = subprocess.run(["bash", "scripts/verify.sh"], cwd=repo, env=env, capture_output=True, encoding="utf8")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        calls = log.read_text("utf8").splitlines()
+        self.assertEqual(calls.count("vectors end"), 1, calls)
+        end = calls.index("vectors end")
+        for reader in ("swift test", "dotnet test", "gradle :core:test :testing:test --console=plain", "fixture art"):
+            self.assertIn(reader, calls, output)
+            self.assertGreater(calls.index(reader), end, f"{reader} started before the vectors check ended: {calls}")
+
 
 class FontsPlanTests(unittest.TestCase):
     def test_the_plan_comes_from_companion_json(self):
