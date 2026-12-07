@@ -128,6 +128,9 @@ class ShippedRulesTests(unittest.TestCase):
         self.assertEqual(found("pt-BR", "Pronto. Clica em mim!"), ["Clica"])
         self.assertEqual(found("pt-BR", "Quando você clica, ele responde. Clique de novo."), [], "with você it is the indicative")
         self.assertEqual(found("pt-BR", "Abra a aplicação."), ["aplicação"])
+        self.assertEqual(found("pt-BR", "Definições"), ["Definições"], "a label is where the word is capitalised")
+        self.assertEqual(found("pt-BR", "ECRÃ INTEIRO"), ["ECRÃ"], "a heading in capitals")
+        self.assertEqual(found("pt-BR", "Ajustes da tela e da câmera"), [])
 
     def test_a_regional_code_gets_its_languages_rules(self):
         rules = style.Rules(None)
