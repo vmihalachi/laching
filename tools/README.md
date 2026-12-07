@@ -115,18 +115,21 @@ NuGet.org that `bump` and the release run share), `link`/`unlink` (build against
 XcodeGen spec's `exactVersion`, each `Laching.*` NuGet version, to the release's `LachingVersion`; the Kotlin build's `lachingVersion` is the submodule's own, so it follows the submodule), the
 committed `Package.resolved` files, the submodule
 (checked out at the tag) and the landing page's `@laching/landing`; it regenerates the Xcode project and prints `pins`.
-It refuses a tag origin doesn't have, and changes nothing when the app is already there.
+It refuses a tag origin doesn't have, and changes nothing when the app is already there and passes the checks below
+(a bump run again before its commit is refused for its own changes: commit them first).
 
 **A bump is a commit of its own, on the default branch's tip, never part of a feature commit.** It rewrites the same pin
 files every time (the workflows' `@vX.Y.Z`, `companion.json`, the gitlink, the XcodeGen spec, the Xcode project, the
 `Package.resolved` files, `Package.swift`, the NuGet references), so two branches that each bump conflict on every one of
 them. Before it writes anything, `bump` refuses (exit 1, the app untouched) an app with tracked changes not committed,
-staged or not (untracked files stay out of it, and out of the commit: stage the paths it printed as changed), and, once
-it has fetched the app's `origin`, a checkout that isn't level with origin's default branch (`origin/HEAD`, else
-`origin/main` or `origin/master`): a feature branch, commits not pushed, or a branch behind. Bump on the default
-branch's tip or on a branch cut from it (`laching-X.Y.Z`, for a pull request), commit `Laching X.Y.Z`, then merge the
-default branch into a feature branch that needs the release. An app outside Git moves as before, and one without an
-`origin` is checked for changes alone.
+staged or not, and, once it has fetched the app's `origin`, a checkout that isn't level with origin's default branch
+(`origin/HEAD`, else `origin/main` or `origin/master` when only one of them is there): a feature branch, commits not
+pushed, or a branch behind. Untracked files stay out of it, and out of the commit: stage the paths it printed as
+changed. The Laching submodule stays out of it too, since the bump checks it out at the tag: a `git pull` that moved
+its gitlink and left its checkout behind is no reason to refuse. Bump on the default branch's tip or on a branch cut
+from it (`laching-X.Y.Z`, for a pull request), commit `Laching X.Y.Z`, then merge the default branch into a feature
+branch that needs the release. An app outside Git moves as before, and one without an `origin` is checked for changes
+alone.
 
 ```sh
 python3 laching/tools/companion.py bump 0.9.1   # in an app

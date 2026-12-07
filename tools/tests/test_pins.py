@@ -325,6 +325,39 @@ class BumpTests(PinsTestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(companion.load().get("laching.tag"), "v0.6.0")
 
+    def test_bump_takes_a_submodule_checkout_a_pull_left_behind_its_gitlink(self):
+        self.track()
+        code, out = self.cli("bump", "0.6.0")  # the bump, committed and pushed (from elsewhere, as far as it matters)
+        self.assertEqual(code, 0, out)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "Laching 0.6.0")
+        git(self.root, "push", "-q", "origin", "main")
+        # A plain `git pull` of that commit moves the gitlink and leaves the submodule's checkout where it was.
+        git(self.root / "laching", "checkout", "-q", "v0.5.0")
+        self.assertEqual(git(self.root, "status", "--porcelain", "--untracked-files=no"), "M laching")
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("uncommitted changes", out)
+        self.assertEqual(git(self.root / "laching", "describe", "--tags"), "v0.6.0")
+        self.assertEqual(git(self.root, "status", "--porcelain", "--untracked-files=no"), "", "nothing left to commit")
+
+    def test_bump_without_origin_head_guesses_no_default_branch_between_main_and_master(self):
+        self.track()
+        git(self.root, "push", "-q", "origin", "main:master")  # a stale master next to main, say
+        git(self.root, "fetch", "-q", "origin")
+        git(self.root, "remote", "set-head", "origin", "-d")
+        git(self.root, "config", "remote.origin.followRemoteHEAD", "never")  # git 2.48's fetch would set it again
+        before = self.files()
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 1, out)
+        self.assertIn("can't tell the app's origin's default branch: `git remote set-head origin --auto`", out)
+        self.assert_unmoved(before)
+        git(self.root, "push", "-q", "origin", "--delete", "master")
+        git(self.root, "fetch", "-q", "--prune", "origin")  # main alone: that one
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(git(self.root / "laching", "describe", "--tags"), "v0.6.0")
+
     def test_bump_keeps_crlf_line_endings(self):
         csproj = self.root / "windows/Fixture.Core/Fixture.Core.csproj"
         csproj.write_bytes(csproj.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
