@@ -10,6 +10,8 @@
                                                             # a link is a warning, and exit 1 with --staged and in CI)
     python3 laching/tools/companion.py bump X.Y.Z           # every pin, the submodule and the landing page to vX.Y.Z,
                                                             # once NuGet.org lists the packages it pins (up to 15 minutes)
+                                                            # (refuses uncommitted changes, and a checkout not level
+                                                            # with origin's default branch)
     python3 laching/tools/companion.py bump --no-wait X.Y.Z # the same without asking NuGet.org
     python3 laching/tools/companion.py bump --wait-only X.Y.Z [APP…]  # that wait alone, once for these apps
     python3 laching/tools/companion.py nuget-listed X.Y.Z ID…   # wait until NuGet.org lists these packages at X.Y.Z
@@ -904,7 +906,8 @@ def _bump_landing(config: Config, version: str) -> tuple[list[str], list[str]]:
 
 def bump(config: Config, version: str, wait: bool = True) -> int:
     """Moves the app to Laching `version`: every pin `pin_sites` finds, the Package.resolved files, the submodule (to the
-    tag) and the landing page's package. Refuses while linked, or when origin has no such tag. Before it writes
+    tag) and the landing page's package. Refuses while linked, on uncommitted changes or a checkout not level with
+    origin's default branch (`_bump_alone`), or when origin has no such tag. Before it writes
     anything it waits until NuGet.org lists the packages it is about to pin (`_await_packages`), and stops with the app
     as it was when that doesn't come; `wait` False doesn't ask. Prints what changed and the pins; 1 when they still
     disagree."""
@@ -912,6 +915,8 @@ def bump(config: Config, version: str, wait: bool = True) -> int:
     tag = f"v{version}"
     unasked = _await_packages(_nuget_wanted(_pin_edits(config, version)), wait)
     moved = _move_submodule(config, submodule, tag) if fetched else []
+    if not moved and _gitlink_off(config, commit):  # at the tag already, but the app's commit doesn't say so
+        moved = [f"{rel(submodule, config.root)} → {tag}"]
     edited = _bump_pins(config, version)
     by_xcode = (_project_resolved(config) if xcode_resolves(config) and set(edited) & set(_swift_manifests(config))
                 else None)
@@ -938,10 +943,12 @@ def bump(config: Config, version: str, wait: bool = True) -> int:
 def _bump_start(config: Config, version: str) -> tuple[str, Path, str, bool]:
     """`bump`'s first steps, which write nothing in the app: the version without its `v`, the submodule, the tag's
     commit on origin and whether the tag was fetched into the submodule (`_fetch_tag`). A PinError for a version that
-    isn't X.Y.Z, a linked app, one without the submodule, and a tag origin doesn't have."""
+    isn't X.Y.Z, a linked app, one whose bump would ride along with other work (`_bump_alone`), one without the
+    submodule, and a tag origin doesn't have."""
     version = _release_version(version)
     if linked := linked_to(config):
         raise PinError(f"linked to {linked}: run `companion.py unlink` first")
+    _bump_alone(config)
     tag = f"v{version}"
     submodule = _submodule(config)
     if submodule is None:
@@ -950,6 +957,83 @@ def _bump_start(config: Config, version: str) -> tuple[str, Path, str, bool]:
     # The tag is fetched first (the packages' version is read from it) and nothing moves until NuGet.org has them: the
     # submodule's checkout and every file are as they were when the wait gives up.
     return version, submodule, commit, _fetch_tag(config, submodule, tag)
+
+
+def _bump_alone(config: Config) -> None:
+    """Refuses, before anything moves, an app whose bump would ride along with other work: a bump rewrites the same pin
+    files every time, so two branches that each bump collide on all of them. It is a commit of its own, made where the
+    checkout is level with its origin's default branch (that branch, or one cut from its tip). So a PinError for
+    tracked changes not committed and for a checkout with commits the default branch hasn't (a feature branch, unpushed
+    work) or behind it, after fetching origin. Untracked files stay out of it, and so does the Laching submodule: the
+    bump checks it out at the tag whatever its gitlink and checkout say (a `git pull` without `git submodule update`
+    leaves the checkout behind a gitlink it moved), and the changes inside it are `_fetch_tag`'s. An app outside Git is
+    let through, and one without an origin is checked for changes alone."""
+    root = config.root
+    if (top := _app_top(config)) is None:
+        return
+    pathspec = ["--", ":/", f":(exclude,top,literal){inside}"] if (inside := _submodule_in_app(config, top)) else []
+    status = git(root, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty", *pathspec)
+    if status.returncode:
+        raise PinError(f"couldn't read the app's git status:\n{_tail(status)}")
+    if changed := [line[3:] for line in status.stdout.splitlines()]:
+        shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+        raise PinError(f"the app has uncommitted changes ({shown}), which the bump would mix with (a bump's own too, "
+                       "run again before its commit): commit or stash them first, so the bump is a commit of its own")
+    if git(root, "remote", "get-url", "origin").returncode:
+        return
+    fetch = git(root, "fetch", "--quiet", "origin")
+    if fetch.returncode:
+        raise PinError(f"couldn't fetch the app's origin, to compare the checkout with its default branch:\n"
+                       f"{_tail(fetch)}")
+    default = git(root, "rev-parse", "--abbrev-ref", "origin/HEAD").stdout.strip()
+    if not default.startswith("origin/") or default == "origin/HEAD":  # no origin/HEAD: main or master, when one alone
+        found = [name for name in ("origin/main", "origin/master")
+                 if not git(root, "rev-parse", "-q", "--verify", f"refs/remotes/{name}").returncode]
+        default = found[0] if len(found) == 1 else ""
+    if not default:
+        raise PinError("can't tell the app's origin's default branch: `git remote set-head origin --auto`, then again")
+    counts = git(root, "rev-list", "--left-right", "--count", f"HEAD...{default}")
+    if counts.returncode:
+        raise PinError(f"couldn't compare the checkout with {default}:\n{_tail(counts)}")
+    ahead, behind = (int(count) for count in counts.stdout.split())
+    if not ahead and not behind:
+        return
+    branch = default.removeprefix("origin/")
+    current = git(root, "branch", "--show-current").stdout.strip() or "the detached HEAD"
+    off = "; ".join([f"{ahead} commit{'s' * (ahead > 1)} {default} hasn't"] * bool(ahead)
+                    + [f"{behind} commit{'s' * (behind > 1)} behind it"] * bool(behind))
+    raise PinError(f"{current} isn't level with {default} ({off}). A bump rewrites the same pin files every time, so "
+                   f"two branches that each bump collide on all of them: bump on {branch}'s tip (`git switch {branch} "
+                   f"&& git pull --ff-only`), or on a branch cut from it, as a commit of its own, then merge {branch} "
+                   "into the feature branch")
+
+
+def _app_top(config: Config) -> Path | None:
+    """The top of the app's Git repository; None for an app outside Git."""
+    top = git(config.root, "rev-parse", "--show-toplevel")
+    return None if top.returncode else Path(top.stdout.strip())
+
+
+def _submodule_in_app(config: Config, top: Path) -> str | None:
+    """The Laching submodule's path from `top`, the app's repository's top, as Git names it there; None when it is
+    outside that repository (or `laching.path` is unset). Meant for a `:(top,literal)` pathspec or `HEAD:<path>`."""
+    laching = config.path("laching.path")
+    inside = rel(laching, top) if laching else "."
+    return None if inside == "." or inside.startswith("../") or inside == ".." or Path(inside).is_absolute() else inside
+
+
+def _gitlink_off(config: Config, commit: str) -> bool:
+    """Whether the app's HEAD or index records the Laching submodule at a commit other than `commit`, so the bump's
+    commit has to carry the gitlink even when the submodule's checkout was at the tag already (checked out by hand, or a
+    bump whose commit left it out). False for an app outside Git, a submodule outside its repository, and one the index
+    doesn't hold as a gitlink."""
+    if (top := _app_top(config)) is None or (inside := _submodule_in_app(config, top)) is None:
+        return False
+    index = git(config.root, "ls-files", "--stage", "--", f":(top,literal){inside}").stdout.split()
+    if len(index) < 2 or index[0] != "160000":
+        return False
+    head = git(config.root, "rev-parse", "-q", "--verify", f"HEAD:{inside}").stdout.strip()
+    return index[1] != commit or head != commit
 
 
 def _release_version(version: str) -> str:
@@ -963,9 +1047,10 @@ def _release_version(version: str) -> str:
 def await_bumps(roots: list[Path], version: str) -> None:
     """Waits once, before any of the apps at `roots` moves, until NuGet.org lists every package their `bump` to
     `version` would wait for (`bump --wait-only`, which `bump-apps.sh` runs first): one wait for them all, where each
-    app's own would add up, after which each `bump` asks once and goes on. It fetches the tag into each submodule, as
-    `bump` does, and writes nothing else. An app `bump` refuses (linked, no submodule, no such tag) is left to its
-    `bump` to say so. A PinError when NuGet.org can't be reached or doesn't list them in time."""
+    app's own would add up, after which each `bump` asks once and goes on. It fetches each app's origin and the tag
+    into each submodule, as `bump` does (so `bump-apps.sh` fetches each origin twice), and writes nothing else. An app
+    `bump` refuses (linked, uncommitted changes or not level with its origin's default branch, no submodule, no such
+    tag) is left to its `bump` to say so. A PinError when NuGet.org can't be reached or doesn't list them in time."""
     version, wanted = _release_version(version), {}
     for root in roots:
         try:

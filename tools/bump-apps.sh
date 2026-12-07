@@ -5,6 +5,8 @@
 # report (`companion.py apps`), which fails the run when an app is behind this checkout's newest release, linked, or its
 # pins disagree, and the command that runs each moved app's slow checks, the ones --fast leaves out: start it in the
 # background next.
+# Each bump refuses an app with uncommitted changes or not level with its origin's default branch (a bump is a commit
+# of its own there, never on a feature branch): `bump failed` for it, the others move.
 # Commits nothing: read each app's diff and commit there (the landing page's change inside its own repository). Runs
 # this checkout's companion.py, so an app whose submodule predates `bump` moves too. The apps are the folders with a
 # companion.json next to this Laching checkout (not a linked git worktree: its main checkout is the app), unless named.
@@ -97,7 +99,7 @@ trap 'exit 129' HUP  # the terminal gone: the suites' own process groups never h
 running() { # <pid>: true while it is a bump-apps.sh (ps sees other users' too; where ps can't say, while it lives)
   local command
   command="$(ps -p "$1" -o command= 2>/dev/null)" || { kill -0 "$1" 2>/dev/null; return; }
-  case "$command" in *bump-apps*) return 0 ;; *) return 1 ;; esac
+  case "$command" in *bump-apps.sh*) return 0 ;; *) return 1 ;; esac  # the script, not a folder named after it
 }
 lock_app() { # <app>: takes its lock, or says which run holds it and fails
   local app="$1" lock pid taken=""

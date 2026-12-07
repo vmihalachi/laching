@@ -116,7 +116,23 @@ NuGet.org that `bump` and the release run share), `link`/`unlink` (build against
 XcodeGen spec's `exactVersion`, each `Laching.*` NuGet version, to the release's `LachingVersion`; the Kotlin build's `lachingVersion` is the submodule's own, so it follows the submodule), the
 committed `Package.resolved` files, the submodule
 (checked out at the tag) and the landing page's `@laching/landing`; it regenerates the Xcode project and prints `pins`.
-It refuses a tag origin doesn't have, and changes nothing when the app is already there.
+It refuses a tag origin doesn't have, and changes nothing when the app is already there and passes the checks below
+(a bump run again before its commit is refused for its own changes: commit them first).
+
+**A bump is a commit of its own, on the default branch's tip, never part of a feature commit.** It rewrites the same pin
+files every time (the workflows' `@vX.Y.Z`, `companion.json`, the gitlink, the XcodeGen spec, the Xcode project, the
+`Package.resolved` files, `Package.swift`, the NuGet references), so two branches that each bump conflict on every one of
+them. Before it writes anything, `bump` refuses (exit 1, the app untouched) an app with tracked changes not committed,
+staged or not, and, once it has fetched the app's `origin`, a checkout that isn't level with origin's default branch
+(`origin/HEAD`, else `origin/main` or `origin/master` when only one of them is there): a feature branch, commits not
+pushed, or a branch behind. Untracked files stay out of it, and out of the commit: stage the paths it printed as
+changed (the submodule's line, `laching → vX.Y.Z`, comes whenever the app's HEAD or index records another commit
+for it, even when its checkout was at the tag already). The Laching submodule stays out of the refusal too, since the
+bump checks it out at the tag: a `git pull` that moved its gitlink and left its checkout behind is no reason to refuse.
+Bump on the default branch's tip or on a branch cut
+from it (`laching-X.Y.Z`, for a pull request), commit `Laching X.Y.Z`, then merge the default branch into a feature
+branch that needs the release. An app outside Git moves as before, and one without an `origin` is checked for changes
+alone.
 
 ```sh
 python3 laching/tools/companion.py bump 0.9.1   # in an app
@@ -301,8 +317,10 @@ releases, or one is behind, linked or pinned to more than one release.
 ## `bump-apps.sh`
 
 `companion.py bump` in every app checked out next to this Laching checkout (or the ones named), then each one's
-`verify.sh --fast`; commits nothing. Each moved app's pure suites (`swift test` on `mac.core`, `dotnet test` on
-`windows.coreTests`, Gradle's `:<android.core>:test`: those this machine has the tools for; unlocked, as
+`verify.sh --fast`; commits nothing. Each app's `bump` refuses its checkout when it has uncommitted changes or isn't
+level with its origin's default branch ([a bump is a commit of its own](#moving-to-a-release-or-trying-one-first)): the
+run reports `bump failed` for it and moves the others. Each moved app's pure suites (`swift test` on `mac.core`,
+`dotnet test` on `windows.coreTests`, Gradle's `:<android.core>:test`: those this machine has the tools for; unlocked, as
 `scripts/verify.sh` runs them) start in the background, each in its own process group so a run stopped (an interrupt, a
 TERM, its terminal hanging up) stops them too, as it moves; the run waits for them, names each that failed and keeps its
 log. Then `companion.py apps` reports, and its drift (an app behind this checkout's newest tag, linked, pins

@@ -130,11 +130,19 @@ clearing (`dotnet nuget locals http-cache --clear`, on the machine that restored
 NuGet.org listed the version: after `--no-wait`, or after a `bump` run from an app's own submodule while that still
 holds a release older than this check (`bump-apps.sh` runs this checkout's `companion.py`, so it always asks).
 
+Each app moves on its default branch's tip, as a commit of its own: a bump rewrites the same pin files every time, so
+two branches that each bump (or a bump inside a feature commit) conflict on all of them. `companion.py bump` refuses,
+before it writes anything, an app with uncommitted tracked changes or a checkout not level with its origin's default
+branch after a fetch (a feature branch, unpushed commits, a branch behind); `bump-apps.sh` reports `bump failed` for it.
+Switch the app to its default branch, pull, and run it again; a feature branch that needs the release merges the
+default branch in after the bump lands.
+
 `companion.py bump` pins every `Laching.*` NuGet reference at the release's `LachingVersion` (X.Y.Z or earlier) and
-everything else at the tag. It commits nothing: read each app's diff, build what the release touched, and commit there
-(the landing page's `@laching/landing` change inside its own repository first). A change that spans Laching and the
-apps is tried before the release with `companion.py link` in each app (`tools/README.md`, *Moving to a release, or
-trying one first*).
+everything else at the tag. It commits nothing: read each app's diff, build what the release touched, and commit there,
+staging by path only the files `bump` printed as changed (an untracked file stays out), as `Laching X.Y.Z`, on the
+default branch or on a `laching-X.Y.Z` branch for a pull request (the landing page's `@laching/landing` change inside its
+own repository first). A change that spans Laching and the apps is tried before the release with `companion.py link`
+in each app (`tools/README.md`, *Moving to a release, or trying one first*).
 
 Traps when an app moves:
 
