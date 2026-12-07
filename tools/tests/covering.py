@@ -71,9 +71,10 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/windows/screenshots.ps1": ("test_windows", "test_scripts", "test_vm"),
     "tools/windows/check-layout.ps1": ("test_windows", "test_vm"),
     "tools/windows/*": ("test_windows",),
-    # Read by no test but EVERY's.
+    # Read by no test but EVERY's (and, for the kit's package.json, test_release).
     "tools/README.md": (),
     "tools/skills/*": (),
+    "tools/landing/package.json": ("test_release",),  # copied for release.sh's landing check (test_release.COPIED)
     "tools/landing/*": (),  # verify.sh's @laching/landing check tests it
     # The repository's fixture skins, which test_character compiles.
     "Tests/Fixtures/*": ("test_character",),
@@ -98,8 +99,8 @@ COVERS: dict[str, tuple[str, ...]] = {
     ".claude/hooks/validate.py": ("test_hook",),
     # Laching's own pre-commit hook, which test_githooks commits through.
     ".githooks/*": ("test_githooks",),
-    # The packages' READMEs and the build files that pack them: test_release checks that every link is absolute, and
-    # copies the projects for release.sh's nuget and web checks.
+    # The packages' READMEs and the build files: test_release checks that every link is absolute, and copies every
+    # project under dotnet/ and web/src/ (the tests' and Fixture.App's too) for release.sh's nuget and web checks.
     "dotnet/README.md": ("test_release.PackedReadmeTests",),
     "web/README.md": ("test_release.PackedReadmeTests",),
     "dotnet/Directory.Build.targets": ("test_release",),
