@@ -19,6 +19,9 @@ public class SplitMix64(
         return z xor (z shr 31)
     }
 
+    /** A generator at this one's state: it draws what this one would next, and drawing from it leaves this one be. */
+    override fun copy(): SplitMix64 = SplitMix64(state)
+
     /** The top 53 bits as a double in [0, 1). */
     override fun nextUnit(): Double = (next() shr 11).toDouble() * (1.0 / 9007199254740992.0)
 }
