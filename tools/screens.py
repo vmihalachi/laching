@@ -72,6 +72,9 @@ from sim import region  # noqa: E402,F401 (screens.region: the tools and tests n
 THEMES = ("light", "dark")
 KINDS = ("mac", "windows", "ios", "android")
 VM_UNAVAILABLE = 3
+# What a device that didn't start or a run that failed raises: a command that failed, one that isn't there, one that
+# outlasted its timeout (adb or simctl hanging on a device that never came up).
+STOPPED = (RuntimeError, OSError, subprocess.TimeoutExpired)
 DEFAULT_BASELINE = "accepted"
 # What a screenshot simulator needs: accessibility on (the fit checks read the accessibility tree), and an iPad's apps
 # full screen, with no Stage Manager windows or Split View. Each takes effect on the next boot.
@@ -205,6 +208,19 @@ class Capture:
         with self.lock:
             print(text, flush=True)
 
+    def guarded(self, platforms: list[Platform], target, *args) -> threading.Thread:
+        """A thread running `target(*args)` for `platforms`: an error nothing in it caught is a problem for each of
+        their languages, so a platform that stopped is never a run with no problems."""
+        def run() -> None:
+            try:
+                target(*args)
+            except Exception as error:  # noqa: BLE001 (whatever it is, the run must say so)
+                for platform in platforms:
+                    for language in self.languages:
+                        self.problem(platform, language, f"the capture stopped: {type(error).__name__}: {error}")
+
+        return threading.Thread(target=run)
+
     def problem(self, platform: Platform, language: str, text: str) -> None:
         with self.lock:
             self.problems.append((self.screens.platforms.index(platform), language, text))
@@ -275,13 +291,13 @@ class Capture:
         jobs = self.shares(groups)
         threads = []
         for platform in groups["mac"]:
-            threads.append(threading.Thread(target=self.mac, args=(platform, jobs[platform.name])))
+            threads.append(self.guarded([platform], self.mac, platform, jobs[platform.name]))
         for platform in groups["windows"]:
-            threads.append(threading.Thread(target=self.windows, args=(platform, jobs[platform.name])))
+            threads.append(self.guarded([platform], self.windows, platform, jobs[platform.name]))
         if groups["ios"]:
-            threads.append(threading.Thread(target=self.ios, args=(groups["ios"], jobs["ios"])))
+            threads.append(self.guarded(groups["ios"], self.ios, groups["ios"], jobs["ios"]))
         if groups["android"]:
-            threads.append(threading.Thread(target=self.android, args=(groups["android"], jobs["android"])))
+            threads.append(self.guarded(groups["android"], self.android, groups["android"], jobs["android"]))
         started = time.monotonic()
         for thread in threads:
             thread.start()
@@ -435,11 +451,11 @@ class Capture:
         platforms = [platform for platform in platforms if self.wanted(platform)]
         # `jobs` simulators in all, at least one per device: a device with more runs its languages on clones.
         workers = sim.shares(jobs, {platform.name: len(self.languages) for platform in platforms})
-        threads = [threading.Thread(target=self.device, args=(platform, app, bundle)) for platform in platforms
+        threads = [self.guarded([platform], self.device, platform, app, bundle) for platform in platforms
                    if workers[platform.name] == 1]
         cloned = [platform for platform in platforms if workers[platform.name] > 1]
         if cloned:
-            threads.append(threading.Thread(target=self.clones, args=(cloned, workers, app, bundle)))
+            threads.append(self.guarded(cloned, self.clones, cloned, workers, app, bundle))
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -461,7 +477,7 @@ class Capture:
             self.say(f"{platform.name}: booting {platform.settings.get('device')}")
             phone.boot_with(SIMULATOR_DEFAULTS)
             phone.install(app)
-        except RuntimeError as error:
+        except STOPPED as error:
             for language in self.languages:
                 self.problem(platform, language, f"{error}; see {log}")
             return
@@ -481,7 +497,7 @@ class Capture:
                 template = sim.Simulator(simulator(self.simulator_name(platform), platform.settings.get("device"), log),
                                          log)
                 template.shutdown()  # a simulator clones only when shut down
-            except RuntimeError as error:
+            except STOPPED as error:
                 for language in self.languages:
                     self.problem(platform, language, f"{error}; see {log}")
                 continue
@@ -515,7 +531,7 @@ class Capture:
             try:
                 phone.run(bundle, language, {mode: ",".join(dict.fromkeys(shot.name for _, shot in wanted)),
                                              "LACHING_SCREENSHOT_THEMES": ",".join(self.themes), **dict(env)}, raw)
-            except RuntimeError as error:
+            except STOPPED as error:
                 self.problem(platform, language, f"{error}; see {phone.log}")
                 continue
             self.problems_from(platform, language, raw, 0, phone.log)
@@ -546,7 +562,7 @@ class Capture:
             with running:
                 self.emulator(platform, apk, app_id, index)
 
-        threads = [threading.Thread(target=bounded, args=(platform, index))
+        threads = [self.guarded([platform], bounded, platform, index)
                    for index, platform in enumerate(platforms) if self.wanted(platform)]
         for thread in threads:
             thread.start()
@@ -573,7 +589,7 @@ class Capture:
                 emulator.posture(posture)
             if "orientation" in platform.settings:
                 emulator.orientation(platform.landscape)
-        except (RuntimeError, OSError) as error:
+        except STOPPED as error:
             for language in self.languages:
                 self.problem(platform, language, str(error))
             if "emulator" in locals():
@@ -591,7 +607,7 @@ class Capture:
                     try:
                         emulator.run(app_id, component, language, region(language).partition("_")[2], names, dict(env),
                                      raw)
-                    except (RuntimeError, OSError) as error:
+                    except STOPPED as error:
                         self.problem(platform, language, f"{error}; see {log}")
                         continue
                     self.problems_from(platform, language, raw, 0, log)

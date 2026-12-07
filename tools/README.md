@@ -476,7 +476,8 @@ AVD cold-boots it, sets demo mode and saves the snapshot `laching-screens` (`lac
 webcam, since a snapshot holds the camera setup), and later runs load it with `-no-snapshot-save`, so each starts from
 the same memory and disk in seconds instead of a cold boot (`<avd>.avd/laching-screens.json` beside it records the
 emulator's and the system image's revisions; a new emulator or image, a snapshot that doesn't load or `--cold`
-cold-boots and saves a new one), installs the Debug APK (built once, or `--apk`) and runs every language on it, one
+cold-boots and saves a new one; an emulator that exits during the boot, as for an AVD this machine lacks, fails it
+within seconds with its exit code), installs the Debug APK (built once, or `--apk`) and runs every language on it, one
 launch per distinct shot env in screenshot mode with Laching's intent extras (`LACHING_SCREENSHOT_MODE`,
 `LACHING_SCREENS`, `LACHING_LANG`, `LACHING_REGION`), naming the AVD and language of each screen that doesn't fit;
 `--jobs` emulators at a time (`LAYOUT_JOBS`), `--font-scale 2.0` for the largest text, `--posture closed|half-open|open`
@@ -509,7 +510,8 @@ AVD's snapshot (`--cold` boots cold and saves a new one), a shot's `camera` givi
 platform's `posture` folding a foldable and its `orientation` turning the screen; `--jobs` is the app processes,
 simulators and emulators at once in all, shared among the platforms in proportion to their runs, at least one each;
 `--themes` reaches every launch, so a capture of one theme never draws the other) into
-`build/screens/<platform>/<lang>/<screen>-<theme>.png`, with every platform's problems in one `problems.txt`; `compare`
+`build/screens/<platform>/<lang>/<screen>-<theme>.png`, with every platform's problems in one `problems.txt` (a device
+that never came up, or a platform whose capture stopped, is a problem for each of its languages); `compare`
 makes one sheet per screen, language and theme (desktops on top, devices below, one height per row) and an
 `index.html` to flip through them; `diff --against NAME` and `accept NAME` keep a perceptual hash per image, so a
 review looks only at what changed. Needs Pillow (re-runs under `/usr/bin/python3` when this Python lacks it).

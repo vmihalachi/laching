@@ -12,7 +12,8 @@ time it was saved). `<avd>.avd/laching-screens.json` beside it says what it was 
 emulator's and the system image's revisions, `SETUP`) and a token the save left in a RAM-only property: a run
 cold-boots and saves a new one when that marker is missing or stale, when the loaded system lacks the token (the
 emulator fell back to a cold boot), when the load fails, or when the caller asks (`--cold`). The port is not part of a
-snapshot, so any run's port loads it.
+snapshot, so any run's port loads it. An emulator that exits during the boot (an AVD this machine lacks, a snapshot it
+refuses) fails the boot within seconds with its exit code, not after the boot's timeout.
 
 The app's side is `laching.android.LaunchContext` and `ScreenshotRun`: `LACHING_SCREENSHOT_MODE` marks a screenshot
 launch (the app's own mode names; "screens" when the shot's env names none), `LACHING_SCREENS` lists the shots,
@@ -45,6 +46,7 @@ LANG = "LACHING_LANG"
 REGION = "LACHING_REGION"
 DEFAULT_MODE = "screens"
 BOOT_TIMEOUT = 300  # seconds for the AVD to boot
+DEVICE_WAIT = 2  # seconds of each `adb wait-for-device` during the boot, between looks at the emulator's process
 CLOCK_TIMEOUT = 30  # seconds for a loaded snapshot's clock to catch up with the host's
 LAUNCH_TIMEOUT = 600  # seconds for one run of the app
 OFFLINE_TIMEOUT = 60  # seconds for an emulator that dropped offline during a run to come back
@@ -229,14 +231,25 @@ class Emulator:
             self.process = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         began = time.monotonic()
         deadline = began + BOOT_TIMEOUT
-        self.adb("wait-for-device", timeout=BOOT_TIMEOUT)
-        while self.shell("getprop", "sys.boot_completed", quiet=True) != "1":
+        # The wait for the device is in slices, so an emulator that exits before adb sees it is noticed within seconds.
+        self.note(f"$ adb -s {self.serial} wait-for-device")
+        seen = False
+        while True:
             if self.process.poll() is not None:
                 code, self.process = self.process.returncode, None
                 raise RuntimeError(f"the emulator exited ({code}); see {self.log}")
             if time.monotonic() > deadline:
                 self.kill()
                 raise RuntimeError(f"{self.avd} didn't boot in {BOOT_TIMEOUT} s; see {self.log}")
+            if not seen:
+                try:
+                    self.adb("wait-for-device", timeout=DEVICE_WAIT, quiet=True)
+                except subprocess.TimeoutExpired:
+                    continue
+                seen = True
+                self.note(f"({time.monotonic() - began:.1f} s)")
+            if self.shell("getprop", "sys.boot_completed", quiet=True) == "1":
+                break
             time.sleep(2)
         self.note(f"(booted in {time.monotonic() - began:.1f} s)")
 
@@ -390,7 +403,10 @@ class Emulator:
     def kill(self) -> None:
         if self.process is None:
             return
-        self.adb("emu", "kill", timeout=30)
+        try:
+            self.adb("emu", "kill", timeout=30)
+        except subprocess.TimeoutExpired:
+            pass  # a hung emulator: the kill below ends it
         try:
             self.process.wait(timeout=30)
         except subprocess.TimeoutExpired:
