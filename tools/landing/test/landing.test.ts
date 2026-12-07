@@ -331,6 +331,24 @@ describe("companionLanding", () => {
     );
   });
 
+  it("names the menu's summary by the code it shows, then the label and the language", () => {
+    for (const [path, name, code] of [
+      ["/", "EN, Language: English", "EN"],
+      ["/it/", "IT, Lingua: Italiano", "IT"],
+    ]) {
+      const summary = page(path).match(/<summary([^>]*)>(.*?)<\/summary>/)!;
+      expect(summary[1]).toContain(` aria-label="${name}"`);
+      // WCAG 2.5.3 (axe's label-content-name-mismatch): the name starts with the words on screen, the summary's text
+      // between its tags (its icons hold none).
+      const visible = [...summary[2].matchAll(/>([^<]*)</g)]
+        .map(([, text]) => text)
+        .join("")
+        .trim();
+      expect(visible).toBe(code);
+      expect(name.startsWith(visible)).toBe(true);
+    }
+  });
+
   it("switches languages in a row when asked", () => {
     expect(page("/it/", { languageSwitcher: "inline" })).toContain(
       '<nav class="languages" aria-label="Lingua"><a href="/" lang="en" hreflang="en" data-lang="en" title="English">EN</a>',

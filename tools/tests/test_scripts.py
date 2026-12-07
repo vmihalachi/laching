@@ -1058,6 +1058,39 @@ class LachingVerifyTests(unittest.TestCase):
             self.assertIn(f"FAIL  {check}\n", result.stdout, result.stdout + result.stderr)
         self.assertRegex(result.stdout, r"FAIL  dotnet build \+ test \(web(, without Jobs)?\)\n")
 
+    def test_serial_stays_in_verify_and_out_of_the_checks_environment(self):
+        """--serial is read by verify-lib.sh in verify.sh's own shell, so the checks' processes (the tools tests, and
+        the scripts those run) don't see LACHING_VERIFY_SERIAL unless the caller set it. Each fake dotnet call logs it."""
+        temp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, temp)
+        repo, fakes, log = temp / "repo", temp / "bin", temp / "calls.log"
+        for path in ("scripts/verify.sh", "tools/verify-lib.sh"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(TOOLS.parent / path, repo / path)
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repo")
+        (repo / "dotnet").mkdir()
+        (repo / "dotnet" / "A.cs").write_text("class A { }\n", "utf8")
+        fakes.mkdir()
+        (fakes / "dotnet").write_text('#!/bin/sh\necho "${LACHING_VERIFY_SERIAL-unset}" >>"$LOG"\n', "utf8")
+        (fakes / "dotnet").chmod(0o755)
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "LACHING_VERIFY_"))}
+        env.update(PATH=os.pathsep.join([str(fakes), env["PATH"]]), LOG=str(log))
+
+        def seen(*args, **extra):
+            if log.exists():
+                log.unlink()
+            result = subprocess.run(["bash", "scripts/verify.sh", *args], cwd=repo, env={**env, **extra},
+                                    capture_output=True, encoding="utf8")
+            self.assertIn("dotnet build + test (Core, Companion, Companion.Shell, Testing)", result.stdout,
+                          result.stdout + result.stderr)
+            return set(log.read_text("utf8").splitlines())
+
+        self.assertEqual(seen("--serial"), {"unset"})
+        self.assertEqual(seen(), {"unset"})
+        self.assertEqual(seen(LACHING_VERIFY_SERIAL="1"), {"1"})
+
     @unittest.skipIf(WINDOWS, "verify-lib.sh runs the queued checks one after another under Git Bash")
     def test_the_slow_checks_run_side_by_side_and_a_failure_still_fails_the_run(self):
         """dotnet/'s tests and web/'s run at once: each fake `dotnet test` waits for the other to start. A failure
@@ -1121,6 +1154,57 @@ fi
         result = verify("--serial", MEET_TRIES="5")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertRegex(result.stdout, r"dotnet test in (repo|web) ran alone")
+
+    @unittest.skipIf(WINDOWS, "verify-lib.sh runs the queued checks one after another under Git Bash")
+    def test_the_checks_that_read_the_vectors_start_after_the_vectors_check_ends(self):
+        """scripts/conformance.sh empties conformance/ and writes it again: swift test, dotnet test, Gradle and the
+        fixture art, which read it, start only once the vectors check has ended. Every fake appends to one log; the
+        vectors step takes a second, so a reader queued beside it would start before its end."""
+        temp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, temp)
+        repo, fakes, jdk, log = temp / "repo", temp / "bin", temp / "jdk", temp / "calls.log"
+        # The version sources too, so the run passes on them and its status is the checks'.
+        for path in ("scripts/verify.sh", "tools/verify-lib.sh", "Sources/LachingCore/Laching.swift",
+                     "kotlin/gradle.properties", "README.md", "site/index.html", "dotnet/Directory.Build.props",
+                     "web/Directory.Build.props"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(TOOLS.parent / path, repo / path)
+
+        def script(path: Path, body: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\n" + body, "utf8")
+            path.chmod(0o755)
+
+        # The repository's own scripts the checks run, committed so they aren't changes themselves.
+        script(repo / "scripts" / "conformance.sh", 'echo "vectors start" >>"$LOG"\nsleep 1\necho "vectors end" >>"$LOG"\n')
+        script(repo / "scripts" / "fixture-art.sh", 'echo "fixture art" >>"$LOG"\n')
+        script(repo / "kotlin" / "gradlew", 'echo "gradle $*" >>"$LOG"\n')
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repo")
+        for path in ("Sources/LachingCore/A.swift", "dotnet/A.cs", "kotlin/A.kt", "tools/a.py"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text("\n", "utf8")
+        # A Mac, so the vectors are checked: swift-format and swift test, dotnet, a JDK 17 for Gradle, the tools tests.
+        script(fakes / "uname", "echo Darwin\n")
+        script(fakes / "xcrun", "exit 0\n")
+        script(fakes / "swift", 'echo "swift $*" >>"$LOG"\n')
+        script(fakes / "dotnet", 'case " $* " in *" test "*) echo "dotnet test" >>"$LOG" ;; esac\n')
+        script(fakes / "python3", "exit 0\n")
+        script(jdk / "bin" / "java", """echo 'openjdk version "17.0.1"' >&2\n""")
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("GIT_", "LACHING_VERIFY_")) and key not in ("ANDROID_HOME", "ANDROID_SDK_ROOT")}
+        env.update(PATH=os.pathsep.join([str(fakes), env["PATH"]]), LOG=str(log), JAVA_HOME=str(jdk))
+
+        result = subprocess.run(["bash", "scripts/verify.sh"], cwd=repo, env=env, capture_output=True, encoding="utf8")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        calls = log.read_text("utf8").splitlines()
+        self.assertEqual(calls.count("vectors end"), 1, calls)
+        end = calls.index("vectors end")
+        for reader in ("swift test", "dotnet test", "gradle :core:test :testing:test --console=plain", "fixture art"):
+            self.assertIn(reader, calls, output)
+            self.assertGreater(calls.index(reader), end, f"{reader} started before the vectors check ended: {calls}")
 
 
 class FontsPlanTests(unittest.TestCase):
@@ -2031,10 +2115,14 @@ class SharedFilesTests(unittest.TestCase):
     tools/ change."""
 
     def test_every_shell_script_parses(self):
-        for script in TOOLS.glob("*.sh"):
+        # In every folder (tools/windows/vm.sh), but the landing package's installed dependencies, which aren't ours.
+        scripts = [script for script in TOOLS.rglob("*.sh") if "node_modules" not in script.relative_to(TOOLS).parts]
+        self.assertIn(TOOLS / "windows" / "vm.sh", scripts)
+        for script in scripts:
+            name = script.relative_to(TOOLS).as_posix()
             result = subprocess.run(["bash", "-n", str(script)], capture_output=True, encoding="utf8")
-            self.assertEqual(result.returncode, 0, f"{script.name}: {result.stderr}")
-            self.assertTrue(os.access(script, os.X_OK), f"{script.name} isn't executable")
+            self.assertEqual(result.returncode, 0, f"{name}: {result.stderr}")
+            self.assertTrue(os.access(script, os.X_OK), f"{name} isn't executable")
 
     def test_every_python_tool_prints_utf8(self):
         # A cp1252 Windows console can't encode the tools' arrows and ellipses: each sets UTF-8 before it prints.

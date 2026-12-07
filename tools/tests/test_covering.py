@@ -3,6 +3,8 @@ running only the covering tests."""
 
 from __future__ import annotations
 
+import ast
+import functools
 import os
 import re
 import shutil
@@ -20,6 +22,20 @@ import covering  # noqa: E402
 import run  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+
+
+@functools.cache
+def classes(text: str) -> tuple[tuple[int, int, str], ...]:
+    """Each module-level class's first and last line (from 1) and its name, as the parser sees them: a column-0 line
+    inside a triple-quoted string doesn't end a class, and `class X(` inside one starts none."""
+    return tuple((node.lineno, node.end_lineno, node.name) for node in ast.parse(text).body
+                 if isinstance(node, ast.ClassDef))
+
+
+def owner(text: str, at: int) -> str | None:
+    """The module-level class whose body holds `text[at]`, or None at the module's level."""
+    line = text.count("\n", 0, at) + 1
+    return next((name for first, last, name in classes(text) if first <= line <= last), None)
 
 
 class CoveringTests(unittest.TestCase):
@@ -109,14 +125,6 @@ class CoveringTests(unittest.TestCase):
         def relative(base: str, chain: str) -> str:
             return "/".join((*(("tools",) if base == "TOOLS" else ()), *re.findall(r'"([^"]+)"', chain)))
 
-        def owner(text: str, at: int) -> str | None:
-            """The class whose body holds `text[at]`, or None at the module's level (or past a column-0 line)."""
-            starts = [found for found in re.finditer(r"^class (\w+)", text, re.M) if found.start() <= at]
-            if not starts:
-                return None
-            end = re.compile(r"^\S", re.M).search(text, text.index("\n", starts[-1].start()) + 1)
-            return starts[-1][1] if end is None or at < end.start() else None
-
         named_only = {
             ("test_hook", "scripts/verify.sh"),  # a path handed to validate.py's command(), never read
             # The commands ci-macos.py and ci-windows-core.py would run, compared, never run.
@@ -160,6 +168,41 @@ class CoveringTests(unittest.TestCase):
                         self.assertTrue({module, f"{module}.{case}"} & set(covers),
                                         f"{path}, read in {module}.{case}: COVERS names {covers}")
 
+    def test_a_read_belongs_to_the_class_that_holds_it(self):
+        # A class's body runs to its last line, not its first column-0 one: ScriptTests embeds fake tools whose lines
+        # start at column 0 in triple-quoted strings, and reads past them are still the class's.
+        text = (
+            'FAKE = """\nclass Fake(\n"""\n'
+            "\n"
+            "class Tests(unittest.TestCase):\n"
+            "    def test_it(self):\n"
+            '        script = """\n'
+            "def save():\n"
+            "    pass\n"
+            "state = 1\n"
+            '"""\n'
+            '        (REPO / "first")\n'
+            "\n"
+            "    def test_more(self):\n"
+            '        (REPO / "second")\n'
+            "\n"
+            "\n"
+            "@unittest.skipIf(True, 'never')\n"
+            "class Other(unittest.TestCase):\n"
+            "    class Inner:\n"
+            "        pass\n"
+            "\n"
+            '    PATH = REPO / "third"\n'
+            "\n"
+            "\n"
+            'LATE = REPO / "fourth"\n'
+        )
+        expected = {"FAKE": None, "class Fake": None, "first": "Tests", "second": "Tests", "third": "Other",
+                    "fourth": None, "@unittest": None}
+        for needle, case in expected.items():
+            with self.subTest(needle=needle):
+                self.assertEqual(owner(text, text.index(needle)), case)
+
     def test_the_reads_check_sees_globs_and_listed_names(self):
         # What the check above must find, so that a change to how the tests read files doesn't leave it seeing nothing.
         self.assertIn('workflows = REPO / ".github/workflows"', (HERE / "test_windows.py").read_text("utf8"))
@@ -167,8 +210,10 @@ class CoveringTests(unittest.TestCase):
         self.assertIn("REPO / name for name in " + "COPIED", (HERE / "test_release.py").read_text("utf8"))
         self.assertIn("(TOOLS / " + '"README.md")', (HERE / "test_conform.py").read_text("utf8"), "rooted at TOOLS")
         scripts = (HERE / "test_scripts.py").read_text("utf8")
-        self.assertIn("for script in TOOLS.rglob(" + '"*.py"):', scripts.split("\nclass SharedFilesTests(")[1],
-                      "a glob straight off TOOLS, in the class EVERY runs")
+        loop = "for script in TOOLS.rglob(" + '"*.py"):'
+        self.assertIn(loop, scripts)
+        self.assertEqual(owner(scripts, scripts.index(loop)), "SharedFilesTests",
+                         "a glob straight off TOOLS, inside the class EVERY runs")
         self.assertEqual(covering.covering(["tools/README.md"]), ["test_conform", "test_scripts.SharedFilesTests"])
         self.assertEqual(covering.covering([".github/workflows/winui-canary.yml"]), ["test_windows"])
         self.assertEqual(covering.covering(["dotnet/Laching.Core/Laching.Core.csproj", "README.md"]), ["test_release"])
