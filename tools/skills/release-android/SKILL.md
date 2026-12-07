@@ -21,12 +21,13 @@ content, its audience, Play App Signing) are the owner's. Every later bundle goe
 
 Running this skill is the owner's go-ahead for the release to the app's **testing** track: build, apply the listing
 push (`push-google.py prepare --apply`), upload the bundle and release it there (`push-google.py release --apply`),
-push the release commits and the tag, without stopping to ask. Read each dry run and stop only when it shows something
-unexpected (a track that isn't the one meant, screenshots being replaced, a release on the track nobody expected).
-Still the owner's: **production** (apply a release to the production track, or raise its rollout, only when the owner
-asked for production in so many words; otherwise show the dry run and ask), new store screenshots (ask first), the
-upload key and the service account's key (never handle them). When another session's unpushed commits sit on top, push
-only the release's own: `git push origin <sha>:refs/heads/main`.
+push the release commits and the tag, without stopping to ask. The listing push is public: Google Play has no submit
+step, so the store page changes by itself once Google's review passes (section 4, step 7). Read each dry run and stop
+only when it shows something unexpected (a track that isn't the one meant, screenshots being replaced, a release on
+the track nobody expected). Still the owner's: **production** (apply a release to the production track, or raise its
+rollout, only when the owner asked for production in so many words; otherwise show the dry run and ask), new store
+screenshots (ask first), the upload key and the service account's key (never handle them). When another session's
+unpushed commits sit on top, push only the release's own: `git push origin <sha>:refs/heads/main`.
 
 ## 1. Decide the version
 
@@ -111,9 +112,14 @@ credentials the dry run reads the local files alone and nothing can be applied.
    `--rollout <percent>` under 100 is a staged rollout (Google's documentation describes it for the production track);
    without it the release goes to every user of the track. `--draft` makes a draft instead, served to no one until it
    is rolled out in Play Console. A track that already has the release as asked is left alone.
-6. **What the tool doesn't do:** it writes no release notes and names no release (Google Play names it after the
+6. **Release notes.** The tool writes none of its own and names no new release (Google Play names it after the
    bundle's version name). When the release should say what's new, release it with `--draft`: the owner writes the
-   notes in Play Console and starts the rollout there. Halting a rollout is Play Console's too.
+   notes in Play Console and starts the rollout there. A release the track already has for the version code (that
+   draft, a staged rollout being raised) keeps what Play Console holds for it: the tool sends its name, notes and
+   country targeting back and changes only the status and the percentage, and the dry run names what it keeps (`its
+   release of version code 7 keeps its name, releaseNotes`). When a release with notes shows no such line, stop: the
+   update would clear them. After the first raise of a rollout that has notes, check in Play Console that they are
+   still there. Halting a rollout is Play Console's.
 7. **Review.** A committed edit is sent for publishing by itself: there is no submit step as on the App Store, so a
    production release goes live once Google's review passes (or waits for the owner's **Publish** when managed
    publishing is on in Play Console). A commit made while earlier changes are in review cancels that review and sends

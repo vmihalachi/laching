@@ -671,12 +671,17 @@ Google Play through the Play Developer API (`push-google.py status|prepare|relea
   the track (`--rollout 100`, the default: status `completed`), to a percentage of them (a staged rollout: `inProgress`
   with `userFraction`; run it again with a higher number to raise it) or as a draft. `--track` has no default and has
   to be a track `status` lists. A bundle Google Play already has, by its SHA-256, isn't uploaded again, so the same
-  file goes on to a second track; a track that already has the release is left alone and nothing is committed. The dry
-  run asks Google Play for the tracks and the bundles and writes nothing; without credentials it reads the file alone.
-- `status`: the languages, graphics, tracks with their releases, and products Google Play has.
+  file goes on to a second track; a track that already has the release is left alone and nothing is committed. A
+  release the track already has for that version code (a draft, a staged rollout being raised or completed) is sent
+  back as Google Play gave it, with its name, release notes and country targeting, and only its status and share of
+  users changed: the update replaces the release whole, so what is left out would be cleared. The dry run asks Google
+  Play for the tracks and the bundles, names what such a release keeps and writes nothing; without credentials it reads
+  the file alone.
+- `status`: the languages, graphics, tracks with their releases, and products Google Play has. A refused track list is
+  reported in its place and the rest is printed.
 
 It never uploads an app's first bundle (the API refuses an app until Play Console has had one by hand), writes no
-release notes, names no release, and never halts or removes one. The skill is `release-android`.
+release notes of its own, names no new release, and never halts or removes one. The skill is `release-android`.
 
 ## `landing/`
 

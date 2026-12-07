@@ -50,6 +50,8 @@ From the app's root:
 python3 laching/tools/store/push-google.py status
 ```
 
-It lists the languages, graphics, tracks and products Play Console has. An error that the app isn't found usually
-means Play Console hasn't had an app bundle yet: the API only knows an app once one bundle has been uploaded by hand
-(an internal test release is enough). Every later bundle can go through `push-google.py release`.
+It lists the languages, graphics, tracks and products Play Console has. A line `tracks: not listed (...)` with a 403
+means the account may not see the tracks: that part may need Step 4's release permissions, and the rest is printed all
+the same. An error that the app isn't found usually means Play Console hasn't had an app bundle yet: the API only
+knows an app once one bundle has been uploaded by hand (an internal test release is enough). Every later bundle can go
+through `push-google.py release`.

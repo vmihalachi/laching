@@ -32,13 +32,18 @@ release  without --apply prints what it would do: against Google Play when the c
          unless Google Play has the same file (by its SHA-256: releasing it to a second track, or raising a staged
          rollout, uploads nothing) and sets the track's release to the bundle's version code:
            --rollout 100  (the default) to every user of the track: status completed
-           --rollout N    under 100, to that percentage of them, a staged rollout: status inProgress, userFraction
-                          N/100. Run it again with a higher number to raise it
+           --rollout N    under 100 (from 0.0001), to that percentage of them, a staged rollout: status inProgress,
+                          userFraction N/100. Run it again with a higher number to raise it
            --draft        a draft release, served to no one until it is rolled out in Play Console
-         --track has no default: it is the track's name as `status` prints it (production, a testing track's). The
-         release carries no release notes and takes Google Play's name for it (the bundle's version name). A track
-         that already has that release is left alone and nothing is committed. --not-sent-for-review as for prepare.
-status   prints the languages, graphics, tracks (each with its releases) and products Google Play has.
+         --track has no default: it is the track's name as `status` prints it (production, a testing track's). A
+         new release carries no release notes and takes Google Play's name for it (the bundle's version name). A
+         release the track already has for that version code (a draft, a staged rollout being raised or completed) is
+         sent back as Google Play gave it, its name, release notes and country targeting included, with only the
+         status and the share of users changed: the update replaces the release whole, so what is left out would be
+         cleared. A track that already has the release as asked is left alone and nothing is committed.
+         --not-sent-for-review as for prepare.
+status   prints the languages, graphics, tracks (each with its releases) and products Google Play has. When Google
+         Play refuses the track list, it says so with the reason and prints the rest.
 
 The app is `store.google.packageName`; `store.google.locales` maps a listing language to Google Play's code, falling
 back to `store.apple.locales` and then the language itself (pt-BR, ro). Standard library and the `openssl` command
@@ -79,6 +84,7 @@ TEXT = {"title": "google.title", "shortDescription": "google.short", "fullDescri
 IMAGES = ("icon", "featureGraphic", "phoneScreenshots", "sevenInchScreenshots", "tenInchScreenshots")
 OPTION = "buy"
 BUNDLE_TYPE = "application/octet-stream"
+STATE = ("status", "userFraction")  # what `release` changes of a release a track already has
 
 
 class ApiError(Exception):
@@ -127,6 +133,8 @@ class Client:
         except urllib.error.HTTPError as error:
             raise ApiError(f"{request.get_method()} {request.full_url}: {error.code} "
                            f"{error.read().decode(errors='replace')}") from None
+        except OSError as error:  # no connection, or one dropped during an upload (URLError is an OSError)
+            raise ApiError(f"{request.get_method()} {request.full_url}: {error}") from None
         return json.loads(text) if text else {}
 
     def call(self, method: str, path: str, body=None, query=None, data: bytes | None = None, base=API,
@@ -197,6 +205,18 @@ def describe(release: dict) -> str:
     return " ".join(words)
 
 
+def discard(api: Client, edit: str) -> None:
+    """Deletes an edit that was not committed. Called on the way out of an error, a refusal of the delete goes to
+    stderr and the first error stays the one reported."""
+    failing = sys.exc_info()[1]
+    try:
+        api.call("DELETE", f"edits/{edit}")
+    except ApiError as error:
+        if failing is None:
+            raise
+        print(f"push-google: edit {edit} was not deleted: {error}", file=sys.stderr)
+
+
 def cmd_status(api: Client, store: Listing, args) -> None:
     edit = api.call("POST", "edits", {})["id"]
     try:
@@ -205,11 +225,16 @@ def cmd_status(api: Client, store: Listing, args) -> None:
             counts = {kind: len(api.call("GET", f"edits/{edit}/listings/{language}/{kind}").get("images", []))
                       for kind in IMAGES}
             print(f"{language:8} {listing.get('title', '')!r}  " + "  ".join(f"{k} {v}" for k, v in counts.items() if v))
-        for track in api.call("GET", f"edits/{edit}/tracks").get("tracks", []):
+        try:
+            tracks = api.call("GET", f"edits/{edit}/tracks").get("tracks", [])
+        except ApiError as error:  # the listing and the products are still worth printing
+            tracks = []
+            print(f"tracks: not listed ({error})")
+        for track in tracks:
             releases = "; ".join(describe(release) for release in track.get("releases", []))
             print(f"track {track['track']}: {releases or 'no release'}")
     finally:
-        api.call("DELETE", f"edits/{edit}")
+        discard(api, edit)
     for product in api.call("GET", "oneTimeProducts").get("oneTimeProducts", []):
         options = ", ".join(f"{o['purchaseOptionId']} {o.get('state', '?')}" for o in product.get("purchaseOptions", []))
         print(f"{product['productId']}: {len(product.get('listings', []))} languages, {options or 'no purchase option'}")
@@ -310,9 +335,14 @@ def cmd_prepare(api: Client | None, store: Listing, args) -> None:
                 edit = None
         finally:
             if api and edit:
-                api.call("DELETE", f"edits/{edit}")
+                discard(api, edit)
     if "products" in parts:
         prepare_products(api, store, args.apply)
+
+
+def share(rollout: float) -> float:
+    """--rollout's percentage as the API's userFraction, which keeps six decimal places here."""
+    return round(rollout / 100, 6)
 
 
 def wanted(args) -> dict:
@@ -320,8 +350,16 @@ def wanted(args) -> dict:
     if args.draft:
         return {"status": "draft"}
     if args.rollout < 100:
-        return {"status": "inProgress", "userFraction": round(args.rollout / 100, 6)}
+        return {"status": "inProgress", "userFraction": share(args.rollout)}
     return {"status": "completed"}
+
+
+def carried(now: list[dict], release: dict) -> dict:
+    """`release` on top of the release the track already has for the same version codes, when it has one: that one's
+    name, release notes, country targeting and whatever else Google Play gave, with the status and the share of users
+    replaced. tracks.update replaces a release whole, so a field left out of it would be cleared."""
+    current = next((item for item in now if item.get("versionCodes") == release["versionCodes"]), {})
+    return {**{key: value for key, value in current.items() if key not in STATE}, **release}
 
 
 def same(current: dict, release: dict) -> bool:
@@ -346,7 +384,8 @@ def cmd_release(api: Client | None, store: Listing, args) -> None:
         if args.track not in tracks:
             raise ApiError(f"Google Play has no track {args.track!r} for {api.package}: its tracks are "
                            f"{', '.join(tracks) or 'none'}")
-        digest = sha256(bundle)
+        data = bundle.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
         code = next((item["versionCode"] for item in api.call("GET", f"edits/{edit}/bundles").get("bundles", [])
                      if item.get("sha256") == digest), None)
         if code is None:
@@ -355,27 +394,34 @@ def cmd_release(api: Client | None, store: Listing, args) -> None:
             print(f"bundle {bundle.name}: Google Play has it, version code {code}")
         now = tracks[args.track].get("releases", [])
         print(f"track {args.track}: has {'; '.join(describe(item) for item in now) or 'no release'}")
-        if code is not None and any(same(item, {**release, "versionCodes": [str(code)]}) for item in now):
-            print(f"track {args.track}: version code {code} is already released {goal}; nothing to do")
-            return
+        if code is not None:
+            release["versionCodes"] = [str(code)]
+            if any(same(item, release) for item in now):
+                print(f"track {args.track}: version code {code} is already released {goal}; nothing to do")
+                return
+            release = carried(now, release)
+            kept = [key for key in release if key not in (*STATE, "versionCodes")]
+            if kept:
+                print(f"track {args.track}: its release of version code {code} keeps its {', '.join(kept)}")
         print(f"track {args.track}: release {'the bundle' if code is None else f'version code {code}'} {goal} "
               f"({release['status']})")
         if not args.apply:
             return
         if code is None:
-            code = api.call("POST", f"edits/{edit}/bundles", query={"uploadType": "media"}, data=bundle.read_bytes(),
-                            base=UPLOAD, content_type=BUNDLE_TYPE)["versionCode"]
+            code = api.call("POST", f"edits/{edit}/bundles", query={"uploadType": "media"}, data=data, base=UPLOAD,
+                            content_type=BUNDLE_TYPE)["versionCode"]
             print(f"uploaded {bundle.name}: version code {code}")
+            release["versionCodes"] = [str(code)]
         # The track goes in the path the way Google's clients send a path parameter (wear:production: wear%3Aproduction).
         api.call("PUT", f"edits/{edit}/tracks/{urllib.parse.quote(args.track, safe='')}",
-                 {"track": args.track, "releases": [{**release, "versionCodes": [str(code)]}]})
+                 {"track": args.track, "releases": [release]})
         query = {"changesNotSentForReview": "true"} if args.not_sent_for_review else None
         api.call("POST", f"edits/{edit}:commit", query=query)
         print(f"committed edit {edit}")
         edit = None
     finally:
         if edit:
-            api.call("DELETE", f"edits/{edit}")
+            discard(api, edit)
 
 
 def main(argv=None, client=Client) -> int:
@@ -401,8 +447,8 @@ def main(argv=None, client=Client) -> int:
                          help="commit with changesNotSentForReview (when Google Play asks for it)")
     args = parser.parse_args(argv)
     if args.command == "release":
-        if not 0 < args.rollout <= 100:
-            parser.error("--rollout takes a percentage over 0, up to 100")
+        if args.rollout != 100 and not 0 < share(args.rollout) < 1:  # the API takes a fraction between 0 and 1
+            parser.error("--rollout takes a percentage from 0.0001 to 100")
         if args.bundle.suffix != ".aab" or not args.bundle.is_file():
             parser.error(f"{args.bundle} isn't an app bundle (.aab) on disk")
     if args.command == "prepare" and (set(args.only.split(",")) - set(PARTS) or not set(args.langs) <= set(store.langs)):

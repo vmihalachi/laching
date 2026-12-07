@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
@@ -37,9 +38,10 @@ GOOGLE_PAGE = [
 
 class FakeApi:
     """Answers like the Play Developer API from `listings`, `images`, `products`, `tracks` (name -> its releases) and
-    `bundles`, and records every call; an uploaded bundle gets version code 7. `fail` is a path whose POST is refused."""
+    `bundles`, and records every call; an uploaded bundle gets version code 7. `fail` holds the (method, path) calls
+    that are refused."""
 
-    def __init__(self, listings=(), images=None, products=(), tracks=None, bundles=(), fail=None):
+    def __init__(self, listings=(), images=None, products=(), tracks=None, bundles=(), fail=()):
         self.package = "app.fixture"
         self.listings, self.images, self.products = list(listings), images or {}, list(products)
         self.tracks = {"internal": [], "production": []} if tracks is None else tracks
@@ -50,8 +52,8 @@ class FakeApi:
         self.calls.append((method, path, body, query, data))
         if data is not None:
             self.uploads.append((path, base, content_type))
-        if (method, path) == ("POST", self.fail):
-            raise push.ApiError(f"POST {path}: 403 refused")
+        if (method, path) in self.fail:
+            raise push.ApiError(f"{method} {path}: 403 refused")
         if (method, path) == ("POST", "edits"):
             return {"id": "e1"}
         if (method, path) == ("GET", "edits/e1/tracks"):
@@ -268,6 +270,40 @@ class ReleaseTests(PushGoogleTestCase):
                          [{"status": "inProgress", "userFraction": 0.5, "versionCodes": ["6"]}])
         self.assertEqual(api.paths("POST")[-1], "edits/e1:commit")
 
+    def test_a_release_the_track_has_keeps_its_name_notes_and_countries(self):
+        notes = [{"language": "en-US", "text": "Fixes."}, {"language": "it-IT", "text": "Correzioni."}]
+        countries = {"countries": ["IT"], "includeRestOfWorld": False}
+        tracks = {"production": [
+            {"versionCodes": ["5"], "status": "completed", "name": "0.9", "releaseNotes": [{"language": "en-US"}]},
+            {"name": "1.0 (6)", "versionCodes": ["6"], "status": "inProgress", "userFraction": 0.1,
+             "releaseNotes": notes, "countryTargeting": countries, "inAppUpdatePriority": 3}]}
+        kept = {"name": "1.0 (6)", "versionCodes": ["6"], "releaseNotes": notes, "countryTargeting": countries,
+                "inAppUpdatePriority": 3}
+        for how, state in (({"rollout": 50}, {"status": "inProgress", "userFraction": 0.5}),
+                           ({"rollout": 100}, {"status": "completed"}), ({"draft": True}, {"status": "draft"})):
+            api = FakeApi(bundles=[{"versionCode": 6, "sha256": AAB_DIGEST}], tracks=tracks)
+            out = self.release(api, track="production", **how)
+            self.assertEqual(self.put(api)[1], {"track": "production", "releases": [{**kept, **state}]}, how)
+            self.assertIn("track production: its release of version code 6 keeps its name, releaseNotes, "
+                          "countryTargeting, inAppUpdatePriority", out)
+        self.assertEqual(tracks["production"][1]["userFraction"], 0.1, "the answer Google Play gave isn't changed")
+
+        api = FakeApi(bundles=[{"versionCode": 6, "sha256": AAB_DIGEST}], tracks=tracks)
+        out = self.release(api, track="production", rollout=50, apply=False)
+        self.assertIn("keeps its name, releaseNotes", out, "the dry run says it too")
+        self.assertEqual(api.paths("PUT"), [])
+
+    def test_a_release_on_another_track_or_of_another_bundle_gives_nothing(self):
+        tracks = {"internal": [{"name": "1.0 (6)", "versionCodes": ["6"], "status": "completed",
+                                "releaseNotes": [{"language": "en-US", "text": "Fixes."}]}],
+                  "production": [{"name": "0.9", "versionCodes": ["5"], "status": "completed",
+                                  "releaseNotes": [{"language": "en-US", "text": "Old."}]}]}
+        api = FakeApi(bundles=[{"versionCode": 6, "sha256": AAB_DIGEST}], tracks=tracks)
+        out = self.release(api, track="production", rollout=10)
+        self.assertEqual(self.put(api)[1]["releases"],
+                         [{"status": "inProgress", "userFraction": 0.1, "versionCodes": ["6"]}])
+        self.assertNotIn("keeps its", out)
+
     def test_a_track_play_does_not_list_is_refused_before_any_upload(self):
         api = FakeApi()
         with self.assertRaises(push.ApiError) as raised:
@@ -284,10 +320,23 @@ class ReleaseTests(PushGoogleTestCase):
 
     def test_a_refused_upload_or_commit_deletes_the_edit(self):
         for fail in ("edits/e1/bundles", "edits/e1:commit"):
-            api = FakeApi(fail=fail)
+            api = FakeApi(fail={("POST", fail)})
             with self.assertRaises(push.ApiError):
                 self.release(api)
             self.assertEqual(api.paths("DELETE"), ["edits/e1"], fail)
+
+    def test_a_refused_delete_does_not_hide_the_refusal_before_it(self):
+        api = FakeApi(fail={("POST", "edits/e1/bundles"), ("DELETE", "edits/e1")})
+        err = io.StringIO()
+        with self.assertRaises(push.ApiError) as raised, redirect_stderr(err):
+            self.release(api)
+        self.assertEqual(str(raised.exception), "POST edits/e1/bundles: 403 refused")
+        self.assertIn("push-google: edit e1 was not deleted: DELETE edits/e1: 403 refused", err.getvalue())
+
+        api = FakeApi(fail={("DELETE", "edits/e1")})
+        with self.assertRaises(push.ApiError) as raised:
+            self.release(api, apply=False)
+        self.assertEqual(str(raised.exception), "DELETE edits/e1: 403 refused", "with nothing before it, it is the error")
 
     def test_not_sent_for_review_goes_on_the_commit(self):
         api = FakeApi()
@@ -302,6 +351,16 @@ class ReleaseTests(PushGoogleTestCase):
         out = quiet(push.cmd_status, api, self.store, argparse.Namespace())[1]
         self.assertIn("track internal: no release", out)
         self.assertIn("track production: 5 completed; 6 inProgress 5%", out)
+        self.assertEqual(api.paths("DELETE"), ["edits/e1"])
+
+    def test_status_prints_the_rest_when_the_tracks_are_refused(self):
+        listing = {"language": "en-US", "title": "Fixture"}
+        api = FakeApi(listings=[listing], products=[{"productId": "app.fixture.supporter"}],
+                      fail={("GET", "edits/e1/tracks")})
+        out = quiet(push.cmd_status, api, self.store, argparse.Namespace())[1]
+        self.assertIn("en-US    'Fixture'", out)
+        self.assertIn("tracks: not listed (GET edits/e1/tracks: 403 refused)", out)
+        self.assertIn("app.fixture.supporter: 0 languages, no purchase option", out)
         self.assertEqual(api.paths("DELETE"), ["edits/e1"])
 
 
@@ -349,12 +408,28 @@ class MainTests(PushGoogleTestCase):
                 (["release", str(self.bundle)], "--track"),
                 (["release", str(self.bundle), "--track", "internal", "--rollout", "0"], "--rollout takes a percentage"),
                 (["release", str(self.bundle), "--track", "internal", "--rollout", "150"], "--rollout takes a percentage"),
+                (["release", str(self.bundle), "--track", "internal", "--rollout", "-5"], "--rollout takes a percentage"),
+                (["release", str(self.bundle), "--track", "internal", "--rollout", "nan"], "--rollout takes a percentage"),
+                # A fraction that rounds to 0 or to 1 is not a staged rollout, and the API refuses both.
+                (["release", str(self.bundle), "--track", "internal", "--rollout", "0.00001"],
+                 "--rollout takes a percentage"),
+                (["release", str(self.bundle), "--track", "internal", "--rollout", "99.9999999"],
+                 "--rollout takes a percentage"),
                 (["release", str(self.bundle), "--track", "internal", "--rollout", "10", "--draft"], "not allowed with"),
                 (["release", str(self.root / "none.aab"), "--track", "internal"], "isn't an app bundle"),
                 (["release", str(self.root / "companion.json"), "--track", "internal"], "isn't an app bundle")):
             status, err = self.main(*argv)
             self.assertEqual(status, 2, argv)
             self.assertIn(why, err, argv)
+
+    def test_the_smallest_and_the_largest_staged_rollout(self):
+        for rollout, fraction in (("0.0001", 0.000001), ("99.9999", 0.999999)):
+            api = FakeApi()
+            status, _ = self.main("release", str(self.bundle), "--track", "production", "--rollout", rollout, "--apply",
+                                  api=api)
+            self.assertEqual(status, 0, rollout)
+            body = next(body for method, _, body, *_ in api.calls if method == "PUT")
+            self.assertEqual(body["releases"], [{"status": "inProgress", "userFraction": fraction, "versionCodes": ["7"]}])
 
     def test_an_api_error_ends_the_run_with_its_message(self):
         message, _ = self.main("release", str(self.bundle), "--track", "beta", "--apply", api=FakeApi())
@@ -386,6 +461,15 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(request.get_header("Content-type"), "application/octet-stream")
         self.assertEqual(request.get_header("Authorization"), "Bearer token")
         self.assertEqual(request.data, AAB)
+
+    def test_a_dropped_connection_is_an_api_error(self):
+        for error in (urllib.error.URLError("no route to host"), ConnectionResetError("reset by peer")):
+            self.client.open = mock.Mock(side_effect=error)
+            with self.assertRaises(push.ApiError) as raised:
+                self.client.call("POST", "edits/e1/bundles", query={"uploadType": "media"}, data=AAB, base=push.UPLOAD,
+                                 content_type=push.BUNDLE_TYPE)
+            self.assertIn("POST https://androidpublisher.googleapis.com/upload/", str(raised.exception))
+            self.assertIn(str(error), str(raised.exception))
 
     def test_an_image_is_still_a_png_and_a_track_update_is_json(self):
         self.client.call("POST", "edits/e1/listings/en-US/icon", query={"uploadType": "media"}, data=PNG,
