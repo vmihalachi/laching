@@ -1058,6 +1058,39 @@ class LachingVerifyTests(unittest.TestCase):
             self.assertIn(f"FAIL  {check}\n", result.stdout, result.stdout + result.stderr)
         self.assertRegex(result.stdout, r"FAIL  dotnet build \+ test \(web(, without Jobs)?\)\n")
 
+    def test_serial_stays_in_verify_and_out_of_the_checks_environment(self):
+        """--serial is read by verify-lib.sh in verify.sh's own shell, so the checks' processes (the tools tests, and
+        the scripts those run) don't see LACHING_VERIFY_SERIAL unless the caller set it. Each fake dotnet call logs it."""
+        temp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, temp)
+        repo, fakes, log = temp / "repo", temp / "bin", temp / "calls.log"
+        for path in ("scripts/verify.sh", "tools/verify-lib.sh"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(TOOLS.parent / path, repo / path)
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repo")
+        (repo / "dotnet").mkdir()
+        (repo / "dotnet" / "A.cs").write_text("class A { }\n", "utf8")
+        fakes.mkdir()
+        (fakes / "dotnet").write_text('#!/bin/sh\necho "${LACHING_VERIFY_SERIAL-unset}" >>"$LOG"\n', "utf8")
+        (fakes / "dotnet").chmod(0o755)
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "LACHING_VERIFY_"))}
+        env.update(PATH=os.pathsep.join([str(fakes), env["PATH"]]), LOG=str(log))
+
+        def seen(*args, **extra):
+            if log.exists():
+                log.unlink()
+            result = subprocess.run(["bash", "scripts/verify.sh", *args], cwd=repo, env={**env, **extra},
+                                    capture_output=True, encoding="utf8")
+            self.assertIn("dotnet build + test (Core, Companion, Companion.Shell, Testing)", result.stdout,
+                          result.stdout + result.stderr)
+            return set(log.read_text("utf8").splitlines())
+
+        self.assertEqual(seen("--serial"), {"unset"})
+        self.assertEqual(seen(), {"unset"})
+        self.assertEqual(seen(LACHING_VERIFY_SERIAL="1"), {"1"})
+
     @unittest.skipIf(WINDOWS, "verify-lib.sh runs the queued checks one after another under Git Bash")
     def test_the_slow_checks_run_side_by_side_and_a_failure_still_fails_the_run(self):
         """dotnet/'s tests and web/'s run at once: each fake `dotnet test` waits for the other to start. A failure
