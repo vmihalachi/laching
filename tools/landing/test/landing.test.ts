@@ -338,10 +338,11 @@ describe("companionLanding", () => {
     ]) {
       const summary = page(path).match(/<summary([^>]*)>(.*?)<\/summary>/)!;
       expect(summary[1]).toContain(` aria-label="${name}"`);
-      // WCAG 2.5.3 (axe's label-content-name-mismatch): the name starts with the words on screen.
-      const visible = summary[2]
-        .replace(/<svg[^>]*aria-hidden="true".*?<\/svg>/g, "")
-        .replace(/<[^>]+>/g, "")
+      // WCAG 2.5.3 (axe's label-content-name-mismatch): the name starts with the words on screen, the summary's text
+      // between its tags (its icons hold none).
+      const visible = [...summary[2].matchAll(/>([^<]*)</g)]
+        .map(([, text]) => text)
+        .join("")
         .trim();
       expect(visible).toBe(code);
       expect(name.startsWith(visible)).toBe(true);
