@@ -27,7 +27,7 @@ public sealed class CompanionCoordinator
     public static readonly DateTimeOffset DistantFuture = new(4001, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     private readonly IClock clock;
-    private readonly TimeZoneInfo timeZone;
+    private TimeZoneInfo timeZone;
     private readonly IRandomSource random;
     private readonly List<string> recentIDs = [];
     private Snapshot? lastSnapshot;
@@ -76,6 +76,21 @@ public sealed class CompanionCoordinator
     public string Language { get; set; }
 
     public ReminderScheduler Scheduler { get; }
+
+    /// <summary>
+    /// The zone whose days and hours the active window, the dayparts, the weekday lines and "rest of today" use. Set
+    /// it when the system's time zone changes: it moves the scheduler too, and the next line is picked for the new
+    /// hour. A pause already running keeps its end, an instant.
+    /// </summary>
+    public TimeZoneInfo TimeZone
+    {
+        get => timeZone;
+        set
+        {
+            timeZone = value;
+            Scheduler.TimeZone = value;
+        }
+    }
 
     public IReadOnlyList<string> RecentIDs => recentIDs;
 
