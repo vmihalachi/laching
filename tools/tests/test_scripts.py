@@ -1093,10 +1093,10 @@ class FontsPlanTests(unittest.TestCase):
                 fonts.Plan(companion.load())
 
 
-# A font every Mac has, else the one most Linux machines have.
 # What store-screenshots.py would stop with in this Python (no Pillow, one older than 13, or a Python older than 3.11),
 # else None.
 NO_PILLOW = pillowcheck.problem("store-screenshots")
+# A font every Mac has, else the one most Linux machines have.
 FONT = next((font for font in (Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
                                Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
                                Path("C:/Windows/Fonts/arial.ttf")) if font.exists()), None)

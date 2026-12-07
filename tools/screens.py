@@ -95,7 +95,8 @@ def pillow_problem(python: tuple = sys.version_info, find=None) -> str | None:
 
 def need_pillow(python: tuple = sys.version_info, find=None) -> None:
     """Stops with pillow_problem's line when this Python can't run this file; never runs another Python instead."""
-    pillowcheck.need("screens", python, find)
+    if line := pillow_problem(python, find):
+        sys.exit(line)
 
 
 # The manifest.

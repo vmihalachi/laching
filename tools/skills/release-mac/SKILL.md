@@ -102,7 +102,8 @@ where the app's rules allow.
    venv when the Python lacks one, as `screens.py` does in `laching/tools/README.md`); render `--lang all` (every
    language, slow) once the owner has OK'd the source language's. When only some windows changed, add
    `--only <shot>[,<shot>]` (a window, in both appearances, or a capture's full name): just those windows are captured
-   and their images replaced, the others kept; a language whose folder lacks the rest stops the run before any capture, to be rendered whole.
+   and their images replaced, the others kept; a language whose folder lacks the rest stops the run before any capture,
+   to be rendered whole.
 3. **Push** right after the upload, without waiting for the email:
    `python3 <store.dir>/apple/push.py --version <v> --create --build <n> --wait-build --only text,iap,screenshots,review`
    waits until App Store Connect has processed the build (it asks every 30 seconds, for up to 30 minutes;

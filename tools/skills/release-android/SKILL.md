@@ -86,8 +86,9 @@ credentials the dry run reads the local files alone and nothing can be applied.
    completed; 7 inProgress 10%`). Take a track's name from this list, never from memory: `--track` has no default, and
    a name Google Play doesn't list is refused before anything is uploaded.
 2. **The listing**, when its text or graphics changed (**skip the screenshots by default**, as for the other stores:
-   render new ones only when a screen they show changed visibly; `store-screenshots.py --canvas
-   android-phone|android-tablet`):
+   render new ones only when a screen they show changed visibly; `~/.venvs/screens/bin/python
+   laching/tools/store-screenshots.py --canvas android-phone|android-tablet`, any Python 3.11 or later with Pillow 13
+   or later):
    ```sh
    python3 laching/tools/store/push-google.py prepare [--only text,graphics,products]
    python3 laching/tools/store/push-google.py prepare ... --apply   # the owner's word first (see *Go-ahead*)
