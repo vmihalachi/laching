@@ -69,7 +69,10 @@ import companion  # noqa: E402
 ROOT = Path(".")
 CONFIG = None
 NAMES: dict = {}
-LINKS: dict = {}  # where a folder companion.json names leads when it links out of the root → its root-relative name
+LINKS: dict = {}  # where a folder companion.json names, or one right inside it, leads out of the root → its name
+ALIASES: list = []  # every (where it leads, its name) of those links, two to one place included, for `names`
+GIVEN_ROOT = Path(".")  # the root as given, before links: a path through a linked root is named from it (`guarded`)
+NAMED: set = set()  # the paths in the root companion.json names (`InRoot.path`), for `link_below`
 L10N = ""
 GUARDED: list = []  # (pattern, why, blocks reads, blocks edits)
 I18N = None
@@ -119,22 +122,59 @@ class InRoot(companion.Config):
     def path(self, dotted, base=None):
         resolved = super().path(dotted, base)
         if resolved is None or resolved.is_relative_to(self.root):
+            if resolved is not None:
+                NAMED.add(resolved)
             return resolved
         folder = self.path(base) if base else self.root
         kept = Path(os.path.normpath(folder / self.get(dotted)))
         if not kept.is_relative_to(self.root):  # outside the checkout as companion.json writes it, too
             return resolved
         LINKS[resolved] = kept.relative_to(self.root).as_posix()
+        ALIASES.append((resolved, LINKS[resolved]))
+        NAMED.add(kept)
         return kept
+
+
+def link_below():
+    """Adds to `ALIASES` each symlink right inside a folder companion.json names (a real voices/ whose Voice links to a
+    voices repository beside the app, or to another folder in the checkout), so a file there is guarded by its real path
+    too, and to `LINKS` the ones that lead out of the root. A link to a folder above it (the root, `/`) names nothing:
+    it would name every file. One level, so the hook never walks an app's tree; `in_root` names a file through a deeper
+    link."""
+    for folder in sorted(NAMED):
+        try:
+            entries = list(os.scandir(folder)) if folder.is_dir() else []
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                target = Path(entry.path).resolve() if entry.is_symlink() else None
+            except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
+                continue
+            try:
+                place = folder.resolve()
+                above = target is not None and target != place and place.is_relative_to(target)
+            except (OSError, RuntimeError):
+                continue
+            if target is None or above:
+                continue
+            name = (folder / entry.name).relative_to(ROOT).as_posix()
+            if not target.is_relative_to(ROOT):
+                LINKS.setdefault(target, name)
+            ALIASES.append((target, name))
 
 
 def setup(root=None):
     """Reads companion.json at `root` ($CLAUDE_PROJECT_DIR, else found from the current directory)."""
     global ROOT, CONFIG, NAMES, L10N, GUARDED, I18N, SLOW, RAN, MAC_UI, WINDOWS_UI, ANDROID_UI, BIG_LINES, LONG_TOKENS
     global WAIT_SECONDS
+    global GIVEN_ROOT
     root = Path(root or os.environ.get("CLAUDE_PROJECT_DIR") or companion.find_root())
+    GIVEN_ROOT = Path(os.path.normpath(root.absolute()))
     loaded = companion.load(root)
     LINKS.clear()
+    ALIASES.clear()
+    NAMED.clear()
     CONFIG = InRoot(loaded.data, loaded.root)
     ROOT = CONFIG.root
     NAMES = companion.derived(CONFIG)
@@ -212,6 +252,7 @@ def setup(root=None):
     BIG_LINES = int(CONFIG.get("hooks.bigFileLines", BIG_LINES) or 0)
     LONG_TOKENS = int(CONFIG.get("hooks.longSessionTokens", LONG_TOKENS) or 0)
     WAIT_SECONDS = int(CONFIG.get("hooks.foregroundSleepSeconds", WAIT_SECONDS) or 0)
+    link_below()
 
 
 def generators(tools, conformance):
@@ -274,13 +315,26 @@ def baseline(tools):
 
 def in_root(path):
     """`path`'s root-relative name with forward slashes, a file under a folder that links out of the root (`LINKS`)
-    included, through the link or its real path; None outside the checkout."""
+    included, through the link or its real path, and one through any other link in the root that leads out of it,
+    through the link; None outside the checkout."""
+    root = ROOT.resolve()
     resolved = Path(path).resolve()
-    if resolved.is_relative_to(ROOT.resolve()):
-        return resolved.relative_to(ROOT.resolve()).as_posix()
-    for target, name in LINKS.items():
+    if resolved.is_relative_to(root):
+        return resolved.relative_to(root).as_posix()
+    for target, name in sorted(LINKS.items(), key=lambda link: len(link[0].parts), reverse=True):  # deepest first
         if resolved.is_relative_to(target):
             return (Path(name) / resolved.relative_to(target)).as_posix()
+    # The deepest folder on the given path that resolves in the root holds the link out (voices/Voice/it).
+    given = Path(path).absolute()
+    for below, folder in zip([given, *given.parents], given.parents):
+        place = folder.resolve()
+        if place.is_relative_to(root):
+            if below.name == "..":  # the path leaves the root here, by name
+                return None
+            target = below.resolve()
+            if not resolved.is_relative_to(target):  # a `..` past the link
+                return None
+            return (place.relative_to(root) / below.name / resolved.relative_to(target)).as_posix()
     return None
 
 
@@ -289,16 +343,37 @@ def rel(path):
     checkout as given."""
     try:
         name = in_root(path)
-    except OSError:
+    except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
         name = None
     return name if name is not None else companion.rel(path, ROOT)
 
 
+def names(path):
+    """Every name `path` has in the root: `rel`'s, and one through each link out of the root (`ALIASES`) that leads to
+    it, so two links to one place (voices/ and macos/Voice → voices/Voice) can't pick a name no guard matches."""
+    found = [rel(path)]
+    try:
+        resolved = Path(path).resolve()
+    except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
+        return found
+    found += [(Path(name) / resolved.relative_to(target)).as_posix() for target, name in ALIASES
+              if resolved.is_relative_to(target)]
+    return found
+
+
 def guarded(path, for_edit):
-    path = rel(path)
-    for pattern, why, reads, edits in GUARDED:
-        if re.search(pattern, path) and (edits if for_edit else reads):
-            return f"{path}: {why}"
+    """The reason `path` is guarded, by any of its names in the root (`names`) or by the name it was given (a link
+    named like a guarded file that leads to one named otherwise), from the root as resolved or as given."""
+    try:
+        given = Path(os.path.normpath(Path(path).absolute()))  # as written, no link followed
+    except OSError:  # a relative path from a folder that's gone
+        given = Path(path)
+    given = next((given.relative_to(root).as_posix() for root in (ROOT.absolute(), GIVEN_ROOT)
+                  if given.is_absolute() and given.is_relative_to(root)), str(path))
+    for name in dict.fromkeys((*names(path), given.replace("\\", "/"))):
+        for pattern, why, reads, edits in GUARDED:
+            if re.search(pattern, name) and (edits if for_edit else reads):
+                return f"{name}: {why}"
     return None
 
 

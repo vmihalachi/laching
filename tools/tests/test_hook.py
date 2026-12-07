@@ -134,6 +134,166 @@ class PreToolUse(HookTestCase):
         self.assertTrue(self.blocked("Bash", command="cat voices/Voice/manifest.json"))
         self.assertFalse(self.blocked("Edit", file_path=str(outside / "notes.txt")))
 
+    def test_folder_below_a_named_folder_through_a_symlink(self):
+        """A symlink out of the root below a folder companion.json names (a real voices/ whose Voice links to a
+        voices repository beside the app) still guards that folder's files, through the link and through the real
+        path, as under a plain voices/Voice."""
+        outside = Path(self.tmp) / "voices-repo"
+        (outside / "it" / "clown").mkdir(parents=True)
+        (outside / "manifest.json").write_text("{}", "utf8")
+        (self.root / "voices").mkdir()
+        try:
+            (self.root / "voices" / "Voice").symlink_to(outside, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        for folder in (self.root / "voices" / "Voice", outside):
+            for tool, name, why in (("Edit", "manifest.json", "voice.py"), ("Read", "manifest.json", "voice.py"),
+                                    ("Write", "it/clown/hello.m4a", "voice.py render")):
+                path = folder / name
+                done = self.run_hook("pre", {"session_id": "t", "tool_name": tool, "tool_input": {"file_path": str(path)}})
+                self.assertEqual(done.returncode, 2, f"{tool} {path}: {done.stdout}{done.stderr}")
+                self.assertIn("voices/Voice/", done.stderr)
+                self.assertIn(why, done.stderr)
+        self.assertTrue(self.blocked("Bash", command="cat voices/Voice/manifest.json"))
+        self.assertFalse(self.blocked("Edit", file_path=str(outside / "notes.txt")))
+        self.assertFalse(self.blocked("Edit", file_path=str(self.root / "voices" / "notes.txt")))
+
+    def test_link_deeper_below_a_named_folder(self):
+        """A link out of the root deeper down (voices/Voice/it out of a real voices/Voice) guards through the link."""
+        outside = Path(self.tmp) / "voices-repo"
+        (outside / "it" / "clown").mkdir(parents=True)
+        (self.root / "voices" / "Voice").mkdir(parents=True)
+        try:
+            (self.root / "voices" / "Voice" / "it").symlink_to(outside / "it", target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        self.assertTrue(self.blocked("Write", file_path=str(self.root / "voices/Voice/it/clown/hello.m4a")))
+        self.assertFalse(self.blocked("Write", file_path=str(self.root / "voices/Voice/it/../notes.txt")))
+
+    def test_a_broader_link_below_a_named_folder_hides_no_guard(self):
+        """A link out of the root that leads somewhere broader (macos/rootfs to /) never names a voice file by itself:
+        the deepest link a file lies under names it."""
+        outside = Path(self.tmp) / "voices-repo"
+        outside.mkdir()
+        (outside / "manifest.json").write_text("{}", "utf8")
+        (self.root / "voices").mkdir()
+        try:
+            (self.root / "voices" / "Voice").symlink_to(outside, target_is_directory=True)
+            (self.root / "macos" / "rootfs").symlink_to(Path(outside.anchor), target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        for path in (self.root / "voices" / "Voice" / "manifest.json", outside / "manifest.json"):
+            self.assertTrue(self.blocked("Edit", file_path=str(path)), path)
+
+    def test_a_link_into_a_linked_named_folder_hides_no_guard(self):
+        """voices/ links out of the root and macos/Voice (a folder) and macos/voice-manifest.json (a file) lead into it:
+        the voice files keep their guarded name through every path, the real one included."""
+        repo = Path(self.tmp) / "ext" / "voices-repo"
+        (repo / "Voice" / "it" / "clown").mkdir(parents=True)
+        (repo / "Voice" / "manifest.json").write_text("{}", "utf8")
+        try:
+            (self.root / "voices").symlink_to(repo, target_is_directory=True)
+            (self.root / "macos" / "Voice").symlink_to(Path("..") / "voices" / "Voice", target_is_directory=True)
+            (self.root / "macos" / "voice-manifest.json").symlink_to(Path("..") / "voices" / "Voice" / "manifest.json")
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        for path in (repo / "Voice/manifest.json", self.root / "macos/Voice/manifest.json",
+                     self.root / "macos/voice-manifest.json", self.root / "voices/Voice/manifest.json"):
+            self.assertTrue(self.blocked("Edit", file_path=str(path)), path)
+            self.assertTrue(self.blocked("Read", file_path=str(path)), path)
+        for path in (repo / "Voice/it/clown/hello.m4a", self.root / "macos/Voice/it/clown/hello.m4a"):
+            self.assertTrue(self.blocked("Write", file_path=str(path)), path)
+        self.assertTrue(self.blocked("Bash", command=f"cat {self.root}/macos/Voice/manifest.json"))
+
+    def test_two_links_to_one_place_both_name_it(self):
+        """A real voices/ whose Voice links out, and an earlier-sorting macos/Voice to the same place: the real path
+        keeps the voices/ name whichever link `LINKS` kept."""
+        repo = Path(self.tmp) / "voices-repo"
+        repo.mkdir()
+        (repo / "manifest.json").write_text("{}", "utf8")
+        (self.root / "voices").mkdir()
+        try:
+            (self.root / "voices" / "Voice").symlink_to(repo, target_is_directory=True)
+            (self.root / "macos" / "Voice").symlink_to(repo, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        for path in (repo / "manifest.json", self.root / "macos/Voice/manifest.json",
+                     self.root / "voices/Voice/manifest.json"):
+            self.assertTrue(self.blocked("Edit", file_path=str(path)), path)
+
+    def test_a_link_in_the_root_below_a_named_folder_guards_its_real_path(self):
+        """A real voices/ whose Voice links to another folder in the checkout, and conformance/characters to a folder
+        of vectors kept under macos/: the files are guarded by their real path too, not only through the link."""
+        (self.root / "store-listing" / "VoiceData").mkdir(parents=True)
+        (self.root / "store-listing" / "VoiceData" / "manifest.json").write_text("{}", "utf8")
+        (self.root / "macos" / "vectors").mkdir(parents=True)
+        (self.root / "macos" / "vectors" / "big-cat.json").write_text("{}", "utf8")
+        (self.root / "voices").mkdir()
+        try:
+            (self.root / "voices" / "Voice").symlink_to(Path("..") / "store-listing" / "VoiceData",
+                                                        target_is_directory=True)
+            (self.root / "conformance" / "characters").symlink_to(Path("..") / "macos" / "vectors",
+                                                                  target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        for path in (self.root / "store-listing/VoiceData/manifest.json", self.root / "macos/vectors/big-cat.json"):
+            self.assertTrue(self.blocked("Edit", file_path=str(path)), path)
+            self.assertTrue(self.blocked("Write", file_path=str(path)), path)
+        self.assertTrue(self.blocked("Read", file_path=str(self.root / "store-listing/VoiceData/manifest.json")))
+        self.assertTrue(self.blocked("Bash", command=f"cat {self.root}/store-listing/VoiceData/manifest.json"))
+
+    def test_a_link_up_from_a_named_folder_guards_nothing_more(self):
+        """voices/up leads back to the root and voices/all to the file system's root: neither names every file."""
+        (self.root / "voices").mkdir()
+        (self.root / "macos" / "notes.txt").write_text("", "utf8")
+        try:
+            (self.root / "voices" / "up").symlink_to(Path(".."), target_is_directory=True)
+            (self.root / "voices" / "all").symlink_to(Path(self.root.anchor), target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        self.assertFalse(self.blocked("Edit", file_path=str(self.root / "macos/notes.txt")))
+        self.assertFalse(self.blocked("Edit", file_path=str(Path(self.tmp) / "notes.txt")))
+
+    def test_a_link_to_the_named_folder_itself_keeps_its_guard(self):
+        """voices/ links to a voices repository whose Voice links back to itself ('.'): the real files stay guarded."""
+        repo = Path(self.tmp) / "ext" / "vr"
+        (repo / "it" / "clown").mkdir(parents=True)
+        (repo / "manifest.json").write_text("{}", "utf8")
+        try:
+            (repo / "Voice").symlink_to(Path("."), target_is_directory=True)
+            (self.root / "voices").symlink_to(repo, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        self.assertTrue(self.blocked("Edit", file_path=str(repo / "manifest.json")))
+        self.assertTrue(self.blocked("Write", file_path=str(repo / "it/clown/a.m4a")))
+
+    def test_in_root_names_nothing_past_the_root(self):
+        """root/../ext/f.txt is outside the checkout although root resolves in it: no name, not '../ext/f.txt'."""
+        (Path(self.tmp) / "ext").mkdir()
+        (Path(self.tmp) / "ext" / "f.txt").write_text("", "utf8")
+        hook = load_hook()
+        hook.setup(self.root)
+        link = Path(self.tmp) / "app"
+        try:
+            link.symlink_to(self.root, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        self.assertIsNone(hook.in_root(str(self.root / ".." / "ext" / "f.txt")))
+        self.assertIsNone(hook.in_root(str(link / ".." / "ext" / "f.txt")))
+
+    def test_a_link_named_like_a_guarded_file(self):
+        """A link named like a guarded file is guarded by that name, wherever it leads."""
+        outside = Path(self.tmp) / "ext"
+        outside.mkdir()
+        (outside / "real.txt").write_text("", "utf8")
+        try:
+            (outside / "Localizable.xcstrings").symlink_to(outside / "real.txt")
+            (self.root / "macos" / "ext").symlink_to(outside, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        self.assertTrue(self.blocked("Edit", file_path=str(self.root / "macos/ext/Localizable.xcstrings")))
+        self.assertFalse(self.blocked("Edit", file_path=str(self.root / "macos/ext/real.txt")))
+
     def test_bash(self):
         xcstrings = "macos/Fixture/Resources/Localizable.xcstrings"
         self.assertTrue(self.blocked("Bash", command=f"cat {xcstrings}"))
@@ -360,6 +520,25 @@ class BaselineGuards(HookTestCase):
     def edit(self, path):
         """Why an edit of `path` is refused, None when it isn't."""
         return self.hook.guarded(self.root / path, for_edit=True)
+
+    def test_a_symlink_loop_below_a_named_folder_keeps_the_guards(self):
+        """Before Python 3.13 resolving a symlink loop raises RuntimeError: a loop right inside a named folder must not
+        make setup fail, which would fail the hook open on every call."""
+        try:
+            (self.root / "macos" / "loop").symlink_to(self.root / "macos" / "loop")
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        resolve = Path.resolve
+
+        def old_resolve(path, strict=False):
+            if path.name == "loop":
+                raise RuntimeError(f"Symlink loop from {str(path)!r}")
+            return resolve(path, strict)
+
+        with mock.patch.object(Path, "resolve", old_resolve):
+            self.app()
+            self.assertIsNotNone(self.edit("macos/Fixture/Resources/Localizable.xcstrings"))
+            self.assertIsNone(self.edit("macos/loop"))
 
     def read(self, path):
         return self.hook.guarded(self.root / path, for_edit=False)

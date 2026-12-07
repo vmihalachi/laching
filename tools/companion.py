@@ -190,7 +190,7 @@ def rel(path: Path | str, root: Path) -> str:
     `root` as given, with forward slashes."""
     try:  # resolved: a relative path, `..`, a symlink (macOS's /var is /private/var)
         return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
-    except (ValueError, OSError):
+    except (ValueError, OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
         return str(path).replace("\\", "/")
 
 

@@ -806,7 +806,9 @@ runs write to `screenshots.out` and `windows.screenshots`, never read or edited,
 (the `AppIcon.appiconset` PNGs under `mac.dir`, which the app's icon renderer writes), `windowsAssets` (the images
 `windows/assets.py` writes to `windows.assets.out`) and `gradleWrapper` (`gradlew` and `gradlew.bat` in `android.dir`).
 An app's own `hooks.guards` entry on the same file gives its own reason. Any other file only the app's own script makes
-is a `hooks.guards` entry. The hook also refuses to load any text file
+is a `hooks.guards` entry. A guarded file is guarded by every name it has in the checkout: through a named folder
+that links out of the root, or a link right inside a named folder (unless it leads above the folder), by its real path too; a link
+deeper than that is guarded through the link only. The hook also refuses to load any text file
 over `hooks.bigFileLines` lines (600) whole: a `Read` without `offset`/`limit`, `cat`, or `sed` without a range; the
 refusal names the outline command (`grep -n '^\(func\|class\|...\)'`) to run first. It refuses a foreground shell
 command that only waits: nothing but a `sleep` of `hooks.foregroundSleepSeconds` (30; 0 disables) or longer (its
