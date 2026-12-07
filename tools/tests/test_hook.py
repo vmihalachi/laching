@@ -1181,6 +1181,7 @@ class WhatACommandRan(HookTestCase):
         self.assert_ran("swift test --skip-build", "swift-test")
         self.assert_ran("swift test list")
         self.assert_ran("swift test --list-tests")
+        self.assert_ran("swift test -l")
         self.assert_ran("dotnet test --filter Name~Phrase", unjudged + "dotnet-test", unjudged + "dotnet-app-test")
         self.assert_ran("dotnet test --list-tests")
         self.assert_ran("./gradlew :core:test --tests '*PhraseTest'", unjudged + "gradle-core-test")
@@ -1202,12 +1203,20 @@ class WhatACommandRan(HookTestCase):
             "swift test -h",
             "swift test --version",
             "swift test --package-path macos/FixtureCore --help",
+            "swift test --help-hidden",
+            "swift test -help-hidden",
+            "swift test --experimental-dump-help",
+            "swift test --show-codecov-path",
+            "swift test --show-code-coverage-path",
+            "swift test --show-coverage-path",
             "dotnet test --help",
             "dotnet test -h",
             "dotnet test -?",
             "dotnet test --version",
             "cd windows && dotnet test Fixture.Core.Tests --help",
             "xcodebuild test -help",
+            "xcodebuild -scheme A -h test",
+            "xcodebuild -scheme A --help test",
             "xcodebuild -usage test",
             "xcodebuild -version test",
             "xcodebuild -scheme A test -dry-run",
@@ -1216,6 +1225,7 @@ class WhatACommandRan(HookTestCase):
             "xcodebuild -scheme A -showdestinations test",
             "xcodebuild -scheme A -showTestPlans test",
             "xcodebuild -list test",
+            "xcodebuild -scheme A test -enumerate-tests",
             "./gradlew test --dry-run",
             "./gradlew test -m",
             "./gradlew :core:test :app:assembleDebug --dry-run",
@@ -1224,15 +1234,16 @@ class WhatACommandRan(HookTestCase):
             "./gradlew build -?",
             "./gradlew build --version",
             "./gradlew build -v",
+            "./gradlew :core:test --status",
+            "./gradlew build --stop",
             "laching/tools/windows/vm.sh build --help",
             "laching/tools/windows/vm.sh screenshots -h",
             "laching/tools/windows/vm.sh smoke --help",
             "laching/tools/windows/vm.sh test --help",
         ):
             self.assert_ran(command)
-        # After a `--` the words are the tests' own (or vm.sh's ARGS): the check runs.
+        # After a `--` dotnet passes the words on to the test run and vm.sh to its command (its ARGS): the check runs.
         self.assert_ran("dotnet test -- --help", "dotnet-test", "dotnet-app-test")
-        self.assert_ran("swift test -- --help", "swift-test")
         self.assert_ran("laching/tools/windows/vm.sh build -- --help", "winui-build")
         # conformance.sh takes no options: it regenerates the vectors whatever it is given.
         self.assert_ran("bash laching/tools/conformance.sh --help", "conformance")

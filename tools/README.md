@@ -809,7 +809,13 @@ for that project's check only. When a check ran in one of these ways after the l
 its name. A `ran` pattern goes by the same rule: it matches from a part's first word, or from the
 script an interpreter runs (`python3 scripts/shots.py`). A command that only names `verify.sh` (`--help`, a `grep` of
 it, a run that failed) counts for nothing. An entry of the app's own in
-`hooks.slow` therefore needs `ran`: `companion.py validate` says so. The reminder names each check with the edited
+`hooks.slow` therefore needs `ran`: `companion.py validate` says so. A built-in check whose tool was asked only for its
+help, its version, a listing or a dry run (`swift test --help`, `swift test --list-tests` or `-l`, `xcodebuild -list`,
+`xcodebuild test -enumerate-tests`, `./gradlew test --dry-run`, `./gradlew test --status`, `vm.sh build --help`) ran
+nothing and counts for nothing. The
+hook reads the options before a `--` only: after it the words belong to the tests where the tool passes them on
+(`dotnet test -- --help` runs the tests, so it counts) or are `vm.sh`'s ARGS. `conformance.sh` takes no options and
+always regenerates the vectors. The reminder names each check with the edited
 files that ask for it (those of its paths edited since it last ran; checks the same files ask for share a line), then
 `verify.sh` on those files alone as what to run: after a C# file and a Markdown file, the Windows tests are named for
 the C# file and the command has no other. So `verify.sh` runs a built-in check for the paths `hooks.slow` gives it as

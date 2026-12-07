@@ -1052,8 +1052,8 @@ def ran_kinds(command, passed=False):
 def part_kinds(words, went=""):
     """The slow checks one command is: `words` from its program on (`run_words`), `went` the folders the command line
     changed to before it. A run of only some of a check's tests (`--filter`, `--tests`, `-only-testing`) is that check
-    as `UNJUDGED`: it ran, but it doesn't count; a listing of them (`--list-tests`) is none, and so is a help, a version
-    or a dry run (`ASKS_ONLY`)."""
+    as `UNJUDGED`: it ran, but it doesn't count; a listing of them (swift's `list`, `--list-tests` and `-l`, dotnet's
+    `--list-tests`, xcodebuild's `-enumerate-tests`) is none, and so is a help, a version or a dry run (`ASKS_ONLY`)."""
     # The app's own: its pattern has to match from the command's first word, or from the script an interpreter runs
     # (`python3 scripts/check.py`), not somewhere in the arguments.
     head = 1
@@ -1082,7 +1082,7 @@ def part_kinds(words, went=""):
             kinds.append(part_of(r"\s--filter\b", text, "dotnet-test"))
         if solution or (app_tests and app_tests in where):
             kinds.append(part_of(r"\s--filter\b", text, "dotnet-app-test"))
-    if re.match(r"swift\s+test\b", text) and not re.match(r"swift\s+test\s+(.*\s)?(list|--list-tests)(\s|$)", text):
+    if re.match(r"swift\s+test\b", text) and not re.match(r"swift\s+test\s+(.*\s)?(list|--list-tests|-l)(\s|$)", text):
         kinds.append(part_of(r"\s--(filter|skip)(\s|=|$)", text, "swift-test"))
     # The WinUI app built: in the Parallels VM (vm.sh's build, and screenshots and smoke, which build it), or by
     # dotnet on Windows. vm.sh test runs the same test projects as dotnet test.
@@ -1110,16 +1110,20 @@ def part_kinds(words, went=""):
 
 
 ASKS_ONLY = {
-    "swift": {"-h", "-help", "--help", "--version"},
+    "swift": {"-h", "-help", "--help", "--help-hidden", "-help-hidden", "--experimental-dump-help", "--version",
+              "--show-codecov-path", "--show-code-coverage-path", "--show-coverage-path"},
     "dotnet": {"-h", "-?", "/?", "/h", "--help", "--version"},
-    "xcodebuild": {"-help", "-usage", "-version", "-dry-run", "-n", "-list", "-showsdks", "-showdestinations",
-                   "-showTestPlans", "-showBuildSettings"},
-    "gradle": {"-h", "-?", "--help", "-v", "--version", "-m", "--dry-run"},
+    "xcodebuild": {"-h", "--help", "-help", "-usage", "-version", "-dry-run", "-n", "-list", "-showsdks",
+                   "-showdestinations", "-showTestPlans", "-showBuildSettings", "-enumerate-tests"},
+    "gradle": {"-h", "-?", "--help", "-v", "--version", "-m", "--dry-run", "--status", "--stop"},
     "vm.sh": {"-h", "--help"},
 }
-"""The options with which a built-in check's tool prints its help, its version or a listing, or plans the run without
-running it (`--dry-run`): the command is none of the checks. dotnet's `-v` is its verbosity and swift's verbose output,
-so not here. `conformance.sh` takes no options: it regenerates the vectors whatever it is given."""
+"""The options with which a built-in check's tool prints its help, its version, a listing or a path, plans the run
+without running it (`--dry-run`), or tends its daemons (gradle's `--status`, `--stop`): the command is none of the
+checks. Older Xcodes plan the run for `-dry-run` and `-n`; Xcode 27.2 refuses both, so the command fails. dotnet's
+`-v` is its verbosity and swift's verbose output, so not here. Only the words before a `--` are read: after it they
+belong to dotnet's test run (`dotnet test -- --help` runs the tests) and are vm.sh's ARGS. `conformance.sh` takes no
+options: it regenerates the vectors whatever it is given."""
 
 
 def project_name(path):
