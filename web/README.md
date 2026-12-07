@@ -49,8 +49,10 @@ that changed them, so it can trail Laching's tag.
 - **Origin.** `builder.AddCloudflareOrigin()` and `app.UseCloudflareOrigin()` first in the pipeline. A Cloudflare
   Transform Rule sends the secret in `X-Origin-Secret`; outside Development the app refuses to start without
   `Cloudflare:OriginSecret` (32+ characters).
-- **Headers.** `app.UseSecurityHeaders(nonce => $"script-src 'self' 'nonce-{nonce}'", reportOnly: false)`; components read
-  the nonce with `HttpContext.GetCspNonce()`.
+- **Headers.** `app.UseSecurityHeaders(nonce => $"script-src 'self' 'nonce-{nonce}'", reportOnly: false)` early, right
+  after `UseCloudflareOrigin`: a response that never reaches it has no headers. Components read the nonce with
+  `HttpContext.GetCspNonce()`. An error page from `UseExceptionHandler` keeps the headers, with the same nonce; the
+  developer exception page gets them without the policy.
 - **Caching.** `services.AddPublicCaching("__Host-session", "consent")` names the cookies that personalize a page;
   `app.UsePublicPageCaching()` after authentication; mark pages `@attribute [PublicPage]`. Other endpoints call
   `PublicCaching.Apply(context, PublicCaching.PageCacheControl, varyByCookie: true)`.
