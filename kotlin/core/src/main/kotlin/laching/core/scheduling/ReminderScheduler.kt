@@ -253,7 +253,9 @@ public class ReminderScheduler(
                     cursor = pause
                 }
                 paused = null
-                fire = if (isWithinActiveHours(cursor)) cursor.plusSeconds(nextInterval()) else null
+                // Like tick, draw where the pause ends and drop the interval outside the active hours.
+                val interval = nextInterval()
+                fire = if (isWithinActiveHours(cursor)) cursor.plusSeconds(interval) else null
                 continue
             }
 

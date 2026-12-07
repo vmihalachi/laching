@@ -188,7 +188,9 @@ public final class ReminderScheduler {
                     cursor = p
                 }
                 paused = nil
-                fire = isWithinActiveHours(cursor) ? cursor.addingTimeInterval(nextInterval(using: &rng)) : nil
+                // Like `tick()`, draw where the pause ends and drop the interval outside the active hours.
+                let interval = nextInterval(using: &rng)
+                fire = isWithinActiveHours(cursor) ? cursor.addingTimeInterval(interval) : nil
                 continue
             }
 
