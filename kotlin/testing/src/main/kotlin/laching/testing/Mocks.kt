@@ -58,6 +58,13 @@ public class ScriptedRandom(
     public var reads: Int = 0
         private set
 
+    private constructor(values: List<Double>, reads: Int) : this(values) {
+        this.reads = reads
+    }
+
+    /** A script at this one's place, as Swift copies its struct: drawing from it leaves this one be. */
+    override fun copy(): ScriptedRandom = ScriptedRandom(values, reads)
+
     override fun nextUnit(): Double {
         val value = values[minOf(reads, values.size - 1)]
         reads++

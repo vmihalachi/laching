@@ -220,9 +220,10 @@ public class ReminderScheduler(
      * Up to [limit] reminder dates in `(from, until]`, as [tick] would fire them with no idle and no busy input:
      * the next one as it stands (or one interval from [from] when none is set or it has passed), then one interval
      * after each, skipping ahead over quiet hours, inactive hours and days, and a [pausedUntil] that ends in the
-     * range. The scheduler is left as it was, except that a jittered config draws the intervals from its random
-     * source. An app that doesn't run between reminders (a phone) schedules them ahead from this, and reports what
-     * the system delivered with [reminderDelivered].
+     * range. The scheduler is left as it was: a jittered config draws the intervals from a [RandomSource.copy] of its
+     * random source, as Swift draws from a copy, so planning twice gives the same dates and [tick] fires them. An app
+     * that doesn't run between reminders (a phone) schedules them ahead from this, and reports what the system
+     * delivered with [reminderDelivered].
      */
     public fun upcomingReminders(
         from: Instant,
@@ -234,11 +235,12 @@ public class ReminderScheduler(
         ) {
             return emptyList()
         }
+        val rng = random.copy()
         var cursor = from
         var paused = pausedUntil
         var fire: Instant? = null
         if (paused == null && isWithinActiveHours(from)) {
-            fire = nextFireDate?.takeIf { it > from } ?: from.plusSeconds(nextInterval())
+            fire = nextFireDate?.takeIf { it > from } ?: from.plusSeconds(nextInterval(rng))
         }
 
         val results = ArrayList<Instant>(min(limit, 64))
@@ -250,18 +252,18 @@ public class ReminderScheduler(
                     cursor = pause
                 }
                 paused = null
-                fire = if (isWithinActiveHours(cursor)) cursor.plusSeconds(nextInterval()) else null
+                fire = if (isWithinActiveHours(cursor)) cursor.plusSeconds(nextInterval(rng)) else null
                 continue
             }
 
             if (!isWithinActiveHours(cursor)) {
                 val nextActive = firstMinute(cursor, until) { isWithinActiveHours(it) } ?: break
                 cursor = nextActive
-                fire = cursor.plusSeconds(nextInterval())
+                fire = cursor.plusSeconds(nextInterval(rng))
                 continue
             }
 
-            val target = fire ?: cursor.plusSeconds(nextInterval())
+            val target = fire ?: cursor.plusSeconds(nextInterval(rng))
             fire = target
 
             val inactive = firstInactiveDate(cursor, minOf(target, until))
@@ -274,7 +276,7 @@ public class ReminderScheduler(
             if (target > until) break
             results.add(target)
             cursor = target
-            fire = target.plusSeconds(nextInterval())
+            fire = target.plusSeconds(nextInterval(rng))
         }
         return results
     }
@@ -316,12 +318,12 @@ public class ReminderScheduler(
         hasUnansweredReminder = false
     }
 
-    /** The interval, jittered by a whole number of seconds when the config asks for it. */
-    private fun nextInterval(): Double {
+    /** The interval, jittered by a whole number of seconds drawn from [rng] when the config asks for it. */
+    private fun nextInterval(rng: RandomSource = random): Double {
         val interval = config.intervalSeconds
         if (config.intervalJitterSeconds > 0) {
             val jitter = min(config.intervalJitterSeconds, max(interval - 1, 0.0))
-            val unit = random.nextUnit()
+            val unit = rng.nextUnit()
             return interval + floor((unit * 2 - 1) * jitter + 0.5)
         }
         return interval

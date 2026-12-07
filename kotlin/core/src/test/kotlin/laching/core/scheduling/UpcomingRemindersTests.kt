@@ -1,5 +1,6 @@
 package laching.core.scheduling
 
+import laching.core.random.SplitMix64
 import laching.testing.MockBusy
 import laching.testing.MockClock
 import laching.testing.MockIdle
@@ -72,5 +73,37 @@ class UpcomingRemindersTests {
         val s = makeScheduler(monday(10))
         assertEquals(emptyList(), s.upcomingReminders(monday(10), monday(10)), "an empty range")
         assertEquals(emptyList(), s.upcomingReminders(monday(10), monday(13), limit = 0))
+    }
+
+    @Test
+    fun `planning with jitter draws from a copy of the random source`() {
+        fun jittered() =
+            ReminderScheduler(
+                SchedulerConfig(intervalJitterSeconds = 300.0),
+                MockClock(monday(9, 30)),
+                MockIdle(),
+                MockBusy(),
+                timeZone = zone,
+                random = SplitMix64(42uL),
+            )
+
+        fun at(
+            hour: Int,
+            minute: Int,
+            second: Long,
+        ) = monday(hour, minute).plusSeconds(second)
+
+        // The numbers Swift's upcomingReminders gives with SplitMix64(seed: 42), which plans on a copy of its source.
+        val planned = listOf(at(10, 17, 25), at(10, 59, 1), at(11, 41, 48), at(12, 25, 15))
+
+        val s = jittered()
+        assertEquals(planned, s.upcomingReminders(monday(9, 30), monday(12, 30)))
+        assertEquals(planned, s.upcomingReminders(monday(9, 30), monday(12, 30)), "a second plan draws the same")
+
+        val twin = jittered()
+        s.sessionCompleted()
+        twin.sessionCompleted()
+        assertEquals(at(10, 11, 36), s.nextFireDate, "planning leaves the random source where it was")
+        assertEquals(twin.nextFireDate, s.nextFireDate)
     }
 }
