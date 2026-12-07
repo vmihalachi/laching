@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,6 +14,7 @@ import {
   icoFromPngs,
   langRedirectScript,
   socialAssets,
+  themeScript,
   type Language,
   type LandingCheckOptions,
 } from "../src/index.js";
@@ -55,19 +57,30 @@ function landing(overrides: Partial<Parameters<typeof companionLanding>[0]> = {}
   });
 }
 
-/** Runs the page plugin's HTML hook the way Vite does for the file at `path`. */
+/** Runs the page plugin's HTML hook the way Vite does for the file at `path`: the page and the tags it injects. */
 function render(path: string, overrides = {}) {
   const plugin = landing(overrides).plugins[0] as any;
   const file = path.endsWith("/") ? `${path}index.html` : path;
   return plugin.transformIndexHtml.handler(readFileSync(join(root, `.${file}`), "utf8"), {
     path: file,
-  });
+  }) as {
+    html: string;
+    tags: { tag: string; attrs?: Record<string, string>; children?: string }[];
+  };
 }
+
+/** The page `render` returns, without its injected tags. */
+function page(path: string, overrides = {}) {
+  return render(path, overrides).html;
+}
+
+/** What `themeScript` runs, between its tags. */
+const themeScriptBody = themeScript.slice("<script>".length, -"</script>".length);
 
 describe("companionLanding", () => {
   it("renders every home page from the template, in its language", () => {
-    const en = render("/") as string;
-    const it_ = render("/it/") as string;
+    const en = page("/");
+    const it_ = page("/it/");
     expect(en).toContain("<title>Fixture</title>");
     expect(it_).toContain("<title>Prova</title>");
     expect(it_).toContain("Ciao own-it");
@@ -86,8 +99,8 @@ describe("companionLanding", () => {
   });
 
   it("puts the redirect script on the default page only", () => {
-    expect(render("/")).toContain('const saved = localStorage.getItem("lang")');
-    expect(render("/it/")).not.toContain("localStorage");
+    expect(page("/")).toContain('const saved = localStorage.getItem("lang")');
+    expect(page("/it/")).not.toContain("localStorage");
   });
 
   it("redirects the root by the saved language, else by the browser's", () => {
@@ -138,13 +151,73 @@ describe("companionLanding", () => {
     expect(destination("xx", "it-IT")).toBeUndefined();
   });
 
+  it("puts the theme script in every page's head, unless the landing leaves it out", () => {
+    const pages = ["/", "/it/", "/404.html", "/privacy/", "/it/privacy/", "/compare/"];
+    const options = { pages: [{ page: "compare", languages: ["en"] }] };
+    for (const path of pages) {
+      const scripts = render(path, options).tags.filter(({ tag }) => tag === "script");
+      expect(scripts, path).toEqual([
+        { tag: "script", children: themeScriptBody, injectTo: "head" },
+      ]);
+    }
+    for (const path of pages) {
+      const scripts = render(path, { ...options, themeScript: false }).tags;
+      expect(
+        scripts.filter(({ tag }) => tag === "script"),
+        path,
+      ).toEqual([]);
+    }
+  });
+
+  it("applies the saved theme and its browser bar colour before the first paint", () => {
+    expect(themeScript.startsWith("<script>") && themeScript.endsWith("</script>")).toBe(true);
+    /** The page after the script ran with `saved` as `localStorage.theme`, under a light and a dark meta. */
+    function painted(saved: string | null, metas = ["light", "dark"]) {
+      const colors: Record<string, string> = { light: "#fff8e7", dark: "#1f1a14" };
+      const page = {
+        dataset: {} as Record<string, string>,
+        metas: metas.map((scheme) => ({
+          name: "theme-color",
+          media: scheme ? `(prefers-color-scheme: ${scheme})` : "",
+          content: colors[scheme] ?? "#123456",
+        })),
+      };
+      const document = {
+        documentElement: { dataset: page.dataset },
+        querySelectorAll: (selector: string) =>
+          selector === 'meta[name="theme-color"]' ? page.metas : [],
+      };
+      new Function("localStorage", "document", themeScriptBody)(
+        { getItem: (key: string) => (key === "theme" ? saved : null) },
+        document,
+      );
+      return { theme: page.dataset.theme, colors: page.metas.map((meta) => meta.content) };
+    }
+    // Dark chosen on a light system: the light meta, the one a light system uses, turns dark too.
+    expect(painted("dark")).toEqual({ theme: "dark", colors: ["#1f1a14", "#1f1a14"] });
+    expect(painted("light")).toEqual({ theme: "light", colors: ["#fff8e7", "#fff8e7"] });
+    // No choice, or one the page doesn't know: the system's scheme, each meta its own colour.
+    expect(painted(null)).toEqual({ theme: undefined, colors: ["#fff8e7", "#1f1a14"] });
+    expect(painted("sepia")).toEqual({ theme: undefined, colors: ["#fff8e7", "#1f1a14"] });
+    // A page with one unscoped meta has no colour for the theme: it keeps its own.
+    expect(painted("dark", [""])).toEqual({ theme: "dark", colors: ["#123456"] });
+    // Storage the browser refuses (a sandboxed frame, cookies off) throws; the page paints in the system's scheme.
+    expect(() =>
+      new Function("localStorage", "document", themeScriptBody)(
+        {
+          getItem: () => {
+            throw new Error("SecurityError");
+          },
+        },
+        {},
+      ),
+    ).not.toThrow();
+  });
+
   it("gives the legal pages their canonical and alternates", () => {
-    const result = render("/it/privacy/") as {
-      html: string;
-      tags: { attrs: Record<string, string> }[];
-    };
+    const result = render("/it/privacy/");
     expect(result.html).toContain("Niente lascia il tuo Mac.");
-    expect(result.tags.map((tag) => tag.attrs)).toEqual([
+    expect(result.tags.filter(({ tag }) => tag === "link").map((tag) => tag.attrs)).toEqual([
       { rel: "canonical", href: "https://fixture.example/it/privacy/" },
       { rel: "alternate", hreflang: "en", href: "https://fixture.example/privacy/" },
       { rel: "alternate", hreflang: "it", href: "https://fixture.example/it/privacy/" },
@@ -153,12 +226,9 @@ describe("companionLanding", () => {
   });
 
   it("gives a page in one language its canonical alone", () => {
-    const result = render("/compare/", { pages: [{ page: "compare", languages: ["en"] }] }) as {
-      html: string;
-      tags: { attrs: Record<string, string> }[];
-    };
+    const result = render("/compare/", { pages: [{ page: "compare", languages: ["en"] }] });
     expect(result.html).toContain("Fixture against the rest.");
-    expect(result.tags.map((tag) => tag.attrs)).toEqual([
+    expect(result.tags.filter(({ tag }) => tag === "link").map((tag) => tag.attrs)).toEqual([
       { rel: "canonical", href: "https://fixture.example/compare/" },
     ]);
   });
@@ -190,7 +260,7 @@ describe("companionLanding", () => {
   });
 
   it("switches languages in a row when asked", () => {
-    expect(render("/it/", { languageSwitcher: "inline" })).toContain(
+    expect(page("/it/", { languageSwitcher: "inline" })).toContain(
       '<nav class="languages" aria-label="Lingua"><a href="/" lang="en" hreflang="en" data-lang="en" title="English">EN</a>',
     );
   });
@@ -210,7 +280,7 @@ describe("companionLanding", () => {
   };
 
   it("lists the other apps and the kit under More from, in the page's language", () => {
-    expect(render("/it/", { moreFrom })).toContain(
+    expect(page("/it/", { moreFrom })).toContain(
       '<footer><div class="more-from"><p class="more-from-label">Altro dall\'autore</p><ul class="more-from-apps">' +
         '<li><a href="https://other.example/?a=1&amp;b=&quot;2&quot;">Other &lt;app&gt;</a> <span class="more-from-tagline">Un\'altra prova</span></li>' +
         '<li><a href="https://third.example">Third</a></li></ul>' +
@@ -219,10 +289,10 @@ describe("companionLanding", () => {
   });
 
   it("renders More from as nothing without the option, or with nothing to list", () => {
-    expect(render("/")).toContain("<footer></footer>");
+    expect(page("/")).toContain("<footer></footer>");
     const self = { apps: [moreFrom.apps[0]!], label: moreFrom.label };
-    expect(render("/", { moreFrom: self })).toContain("<footer></footer>");
-    expect(render("/", { moreFrom: { ...self, builtOn: moreFrom.builtOn } })).toContain(
+    expect(page("/", { moreFrom: self })).toContain("<footer></footer>");
+    expect(page("/", { moreFrom: { ...self, builtOn: moreFrom.builtOn } })).toContain(
       '<footer><div class="more-from"><p class="built-on"><a href="https://kit.example/">Built on a kit</a></p></div></footer>',
     );
   });
@@ -550,6 +620,34 @@ describe("laching-landing check", () => {
     expect(await main(["check", dist], root, (line) => printed.push(line))).toBe(0);
     expect(printed).toEqual([`${dist} passes`]);
     expect(checkLanding(dist, options)).toEqual([]);
+  });
+
+  it("builds the theme script into every page, hashed in the CSP", () => {
+    const hash = `'sha256-${createHash("sha256").update(themeScriptBody).digest("base64")}'`;
+    const csp = readFileSync(join(dist, "_headers"), "utf8").match(
+      /Content-Security-Policy: (.*)/,
+    )![1]!;
+    expect(csp.split("; ").find((directive) => directive.startsWith("script-src "))).toContain(
+      ` ${hash}`,
+    );
+    for (const file of [
+      "index.html",
+      "it/index.html",
+      "404.html",
+      "privacy/index.html",
+      "it/privacy/index.html",
+    ]) {
+      const html = readFileSync(join(dist, file), "utf8");
+      const head = html.slice(0, html.indexOf("</head>"));
+      expect(head.split(themeScript).length - 1, file).toBe(1);
+      // After the metas it recolours, which a script before them wouldn't find.
+      expect(head.indexOf(themeScript), file).toBeGreaterThan(
+        head.lastIndexOf('<meta name="theme-color"'),
+      );
+    }
+    expect(readFileSync(join(dist, "privacy/index.html"), "utf8")).toContain(
+      'media="(prefers-color-scheme: dark)"',
+    );
   });
 
   it("carries companionLanding's options for the check", async () => {

@@ -45,6 +45,13 @@ code the page's own script saves as `localStorage.lang` when a switcher link (`[
 exactly, so a saved default language stays. Without one it sends a visitor by their browser's first language (a code,
 an alias or the same base), skipping the `notFor` tags.
 
+Every page the kit builds (the home pages, `404.html`, the legal pages and `pages`) gets `themeScript` at the end of
+its head, after its `theme-color` metas: before the first paint it sets the theme the page's toggle saved
+(`localStorage.theme`, `"light"` or `"dark"`) as `data-theme` on `<html>` and gives every `theme-color` meta the
+colour of the one whose `media` names that theme, so choosing dark on a light system darkens the browser bar on every
+page, not only on the home page whose own script recolours the metas. The CSP hashes it like the other inline scripts,
+and a page's own copy of the old script can go. `themeScript: false` leaves it out.
+
 The template's `{{key}}` placeholders are the app's own (`placeholders`, asked first), then the generated ones:
 `langRedirectScript`, `storeButton`, `storeButtonBig`, `contactEmail`, `legal<Page>Url`, `jsonLd`,
 `languageSwitcher` (`"menu"`, `"inline"` or a function), `hreflangLinks`, `ogLocale`, `ogLocaleAlternates`,

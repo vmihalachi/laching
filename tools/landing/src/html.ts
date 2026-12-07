@@ -168,3 +168,12 @@ export function renderTemplate(
 
   return rendered;
 }
+
+/**
+ * The pre-paint theme script `companionLanding` puts in every page's head: the theme the visitor chose with the page's
+ * toggle (`localStorage.theme`, "light" or "dark"; anything else is the system's) set as `data-theme` on `<html>`,
+ * and every `theme-color` meta given the colour of the one whose `media` names that theme, so the browser bar
+ * matches the page instead of the system's scheme from the first paint. With no choice saved it changes nothing; the
+ * home page's own script keeps both in step when the toggle changes the theme.
+ */
+export const themeScript = `<script>try { const theme = localStorage.getItem("theme"); if (theme === "light" || theme === "dark") { document.documentElement.dataset.theme = theme; const metas = [...document.querySelectorAll('meta[name="theme-color"]')]; const color = metas.find((meta) => meta.media.includes(theme))?.content; if (color) for (const meta of metas) meta.content = color; } } catch {}</script>`;
