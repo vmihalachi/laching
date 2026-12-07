@@ -134,6 +134,23 @@ class SvgPathTests {
     }
 
     @Test
+    fun `a zero length arc draws nothing, whatever the sign of zero`() {
+        // "-0" is what an exporter writes for a small negative coordinate it rounds: -0.0 equals 0.0 as a number.
+        val cases =
+            listOf(
+                "M-0 0 A5 5 0 0 1 0 0 L10 0" to "M0 0 A5 5 0 0 1 0 0 L10 0",
+                "M0 10 A5 5 0 0 1 -0 10 L10 0" to "M0 10 A5 5 0 0 1 0 10 L10 0",
+                "M-0 0 a5 5 0 0 1 0 0 L10 0" to "M0 0 a5 5 0 0 1 0 0 L10 0",
+                "M-0 0 A0 5 0 0 1 0 0 L10 0" to "M0 0 A0 5 0 0 1 0 0 L10 0",
+            )
+        for ((negative, plain) in cases) {
+            assertSamePoints(SvgPath.sample(plain, 2.0), SvgPath.sample(negative, 2.0))
+        }
+        assertEquals(6, SvgPath.sample("M-0 0 A5 5 0 0 1 0 0 L10 0", 2.0)[0].size)
+        assertEquals(8, SvgPath.sample("M0 10 A5 5 0 0 1 -0 10 L10 0", 2.0)[0].size)
+    }
+
+    @Test
     fun `exponents and bare decimals parse`() {
         val points = SvgPath.sample("M 0 0 L 1e1 0 L 10 .5.5", 100.0)[0]
         assertEquals(3, points.size)
