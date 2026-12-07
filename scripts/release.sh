@@ -132,7 +132,9 @@ bump() {
   [ "$new" != "$old" ] && [ "$(printf '%s\n' "$old" "$new" | by_version | tail -n 1)" = "$new" ] ||
     die "bump goes forward: $new isn't after $old"
   ! tagged "$new" || die "v$new exists already (tags never move)"
-  ships=$(nuget "$new") web_ships=$(web "$new")
+  # One command each: an assignment-only command has its last substitution's status, which would hide the first's death.
+  ships=$(nuget "$new")
+  web_ships=$(web "$new")
   re=$(printf '%s' "$old" | sed 's/[.]/\\./g')
   # "X.Y.Z" in the sources and the install snippets, vX.Y.Z in the site's label and the README's latest release,
   # lachingVersion=X.Y.Z in kotlin/gradle.properties.
