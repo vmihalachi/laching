@@ -1364,6 +1364,14 @@ class ForegroundWaits(HookTestCase):
             "sleep 5m",
             "sleep 1m 30s",
             "sleep 0.5h",
+            # Its numbers are read as strtod reads them, as BSD and GNU sleep do: an exponent, hexadecimal.
+            "sleep 1e3",
+            "sleep 6E2",
+            "sleep 6e2s",
+            "sleep 1e1m",
+            "sleep .5e2",
+            "sleep 0x258",
+            "sleep 0X1.2Cp9",
             "sleep infinity",
             "/bin/sleep 45",
             "time sleep 60",
@@ -1405,6 +1413,8 @@ class ForegroundWaits(HookTestCase):
             "npm start & sleep 5; curl -s localhost:3000",
             "./server & sleep 45; curl -s localhost:3000",  # not only a sleep: the command does its own work after it
             "sleep $DELAY",  # no number to judge
+            "sleep 2e1",  # 20 seconds
+            "sleep 0x1d",  # strtod reads the `d` as a hex digit: 29 seconds, not a day
             # Bounded loops and loops over lines are not polls.
             "for attempt in 1 2 3; do curl -sf localhost && break; sleep 5; done",  # 15 seconds at most
             "for i in {1..3}; do curl -sf localhost && break; sleep 2; done",

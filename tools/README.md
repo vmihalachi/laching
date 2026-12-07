@@ -756,8 +756,8 @@ An app's own `hooks.guards` entry on the same file gives its own reason. Any oth
 is a `hooks.guards` entry. The hook also refuses to load any text file
 over `hooks.bigFileLines` lines (600) whole: a `Read` without `offset`/`limit`, `cat`, or `sed` without a range; the
 refusal names the outline command (`grep -n '^\(func\|class\|...\)'`) to run first. It refuses a foreground shell
-command that only waits: nothing but a `sleep` of `hooks.foregroundSleepSeconds` (30; 0 disables) or longer, with or
-without an `echo` beside it, or a loop around a `sleep` that waits for something: a `while`/`until`, or a `for` that
+command that only waits: nothing but a `sleep` of `hooks.foregroundSleepSeconds` (30; 0 disables) or longer (its
+numbers read as `sleep` reads them, `1e3` and `0x258` too), with or without an `echo` beside it, or a loop around a `sleep` that waits for something: a `while`/`until`, or a `for` that
 leaves on a `break` and would sleep that long in all its rounds (`$(seq 60)` rounds count as many). The refusal names
 what to do instead: run the long command itself in the background (Claude Code's `run_in_background`), where the
 harness reports its exit, and watch a CI run with one background `gh run watch <id> --exit-status`. The same commands
