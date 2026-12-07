@@ -138,8 +138,8 @@ class InRoot(companion.Config):
 def link_below():
     """Adds to `ALIASES` each symlink right inside a folder companion.json names (a real voices/ whose Voice links to a
     voices repository beside the app, or to another folder in the checkout), so a file there is guarded by its real path
-    too, and to `LINKS` the ones that lead out of the root. A link back up to the folder or above it names nothing: it
-    would name every file. One level, so the hook never walks an app's tree; `in_root` names a file through a deeper
+    too, and to `LINKS` the ones that lead out of the root. A link to a folder above it (the root, `/`) names nothing:
+    it would name every file. One level, so the hook never walks an app's tree; `in_root` names a file through a deeper
     link."""
     for folder in sorted(NAMED):
         try:
@@ -152,7 +152,8 @@ def link_below():
             except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
                 continue
             try:
-                above = target is not None and folder.resolve().is_relative_to(target)
+                place = folder.resolve()
+                above = target is not None and target != place and place.is_relative_to(target)
             except (OSError, RuntimeError):
                 continue
             if target is None or above:

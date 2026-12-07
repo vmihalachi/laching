@@ -254,6 +254,19 @@ class PreToolUse(HookTestCase):
         self.assertFalse(self.blocked("Edit", file_path=str(self.root / "macos/notes.txt")))
         self.assertFalse(self.blocked("Edit", file_path=str(Path(self.tmp) / "notes.txt")))
 
+    def test_a_link_to_the_named_folder_itself_keeps_its_guard(self):
+        """voices/ links to a voices repository whose Voice links back to itself ('.'): the real files stay guarded."""
+        repo = Path(self.tmp) / "ext" / "vr"
+        (repo / "it" / "clown").mkdir(parents=True)
+        (repo / "manifest.json").write_text("{}", "utf8")
+        try:
+            (repo / "Voice").symlink_to(Path("."), target_is_directory=True)
+            (self.root / "voices").symlink_to(repo, target_is_directory=True)
+        except OSError as error:  # Windows without the symlink privilege
+            self.skipTest(f"no symlink: {error}")
+        self.assertTrue(self.blocked("Edit", file_path=str(repo / "manifest.json")))
+        self.assertTrue(self.blocked("Write", file_path=str(repo / "it/clown/a.m4a")))
+
     def test_in_root_names_nothing_past_the_root(self):
         """root/../ext/f.txt is outside the checkout although root resolves in it: no name, not '../ext/f.txt'."""
         (Path(self.tmp) / "ext").mkdir()
