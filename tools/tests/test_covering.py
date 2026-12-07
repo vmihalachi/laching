@@ -32,7 +32,7 @@ class CoveringTests(unittest.TestCase):
                           "test_store"])
         self.assertEqual(covering.covering(["tools/store/push.py"]),
                          ["test_push_google", "test_push_microsoft", "test_scripts.SharedFilesTests", "test_store"])
-        self.assertEqual(covering.covering(["tools/windows/assets.py"]), ["test_scripts.SharedFilesTests", "test_windows"])
+        self.assertEqual(covering.covering(["tools/windows/ci-package.ps1"]), ["test_scripts.SharedFilesTests", "test_windows"])
         self.assertEqual(covering.covering(["tools/landing/src/index.ts"]), ["test_scripts.SharedFilesTests"])
         self.assertEqual(covering.covering(["Tests/Fixtures/characters/fixture/body.svg"]), ["test_character"])
 
@@ -59,7 +59,7 @@ class CoveringTests(unittest.TestCase):
         if listed.returncode:
             self.skipTest("not a git checkout")
         for path in listed.stdout.splitlines():
-            shared = any(covering.fnmatchcase(path, pattern) for pattern in covering.SHARED)
+            shared = any(fnmatchcase(path, pattern) for pattern in covering.SHARED)
             self.assertEqual(covering.covering([path]) is covering.ALL, shared,
                              f"{path}: map it in covering.COVERS, or list it in covering.SHARED")
 
@@ -90,47 +90,89 @@ class CoveringTests(unittest.TestCase):
                     globs = re.findall(r'^      - "([^"]+)"$', paths, re.M)
                     self.assertTrue(any(fnmatchcase(path, glob) for glob in globs), f"tools.yml's {name} paths")
 
-    def test_every_repository_file_a_test_reads_outside_tools_is_mapped_to_it(self):
-        # A file outside tools/ that a test reads but COVERS leaves out runs no tools test when it alone changes: the
-        # previous test only sees the files already mapped. Read as `REPO / "a" / "b"` (or TOOLS.parent), as a glob in
-        # such a folder (`(REPO / "a").glob("*/*.b")`, or through a name bound to it), as `REPO / name for name in
-        # NAMES` over a tuple of the module's, and the workflows a test names when it reads the repository's
-        # .github/workflows.
-        root = r'(?:\bREPO|\bTOOLS\.parent)((?:\s*/\s*"[^"]+")+)'
-        named_only = {("test_hook", "scripts/verify.sh")}  # a path handed to validate.py's command(), never read
+    def test_every_repository_file_a_test_reads_is_mapped_to_it(self):
+        # A file that a test reads but COVERS leaves out runs no tools test when it alone changes: the previous test
+        # only sees the files already mapped, and a tools/ file mapped to other tests (tools/landing/package.json,
+        # which test_release copies) leaves that one out. A shared file runs them all. Seen: `REPO / "a" / "b"`,
+        # `TOOLS.parent / "a"` and `TOOLS / "a"` (tools/a); a glob in such a folder (`(REPO / "a").glob("*/*.b")`, or
+        # through a name bound to it, `TOOLS` and `REPO` themselves among them); `REPO / name for name in` a tuple of
+        # the module's names; and the workflows a test names when it reads the repository's .github/workflows. A read
+        # inside a class must run that class (COVERS names the module, or module.Class): test_scripts' globs straight
+        # off TOOLS are in SharedFilesTests, which EVERY runs for every tools/ file. Not seen: a path built any other
+        # way. Only tracked files count: an untracked one (node_modules, __pycache__) never changes.
+        listed = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, encoding="utf8")
+        if listed.returncode:
+            self.skipTest("not a git checkout")
+        tracked = set(listed.stdout.splitlines())
+        root = r'(\bREPO|\bTOOLS(?:\.parent)?)((?:\s*/\s*"[^"]+")+)'
+
+        def relative(base: str, chain: str) -> str:
+            return "/".join((*(("tools",) if base == "TOOLS" else ()), *re.findall(r'"([^"]+)"', chain)))
+
+        def owner(text: str, at: int) -> str | None:
+            """The class whose body holds `text[at]`, or None at the module's level (or past a column-0 line)."""
+            starts = [found for found in re.finditer(r"^class (\w+)", text, re.M) if found.start() <= at]
+            if not starts:
+                return None
+            end = re.compile(r"^\S", re.M).search(text, text.index("\n", starts[-1].start()) + 1)
+            return starts[-1][1] if end is None or at < end.start() else None
+
+        named_only = {
+            ("test_hook", "scripts/verify.sh"),  # a path handed to validate.py's command(), never read
+            # The commands ci-macos.py and ci-windows-core.py would run, compared, never run.
+            ("test_ci_macos", "tools/conformance.sh"),
+            ("test_ci_macos", "tools/l10n.py"),
+            ("test_ci_windows_core", "tools/windows/check-winui.py"),
+        }
         for test in sorted(HERE.glob("test_*.py")):
             text, module = test.read_text("utf8"), test.stem
-            read = set()
-            folders = {name: chain for name, chain in re.findall(rf"^\s*(\w+) = {root}\s*$", text, re.M)}
-            for chain in re.findall(root, text):
-                read.add("/".join(re.findall(r'"([^"]+)"', chain)))
-            globs = re.findall(rf'\({root}\)\.r?glob\("([^"]+)"\)', text)
-            globs += [(folders[name], pattern) for name, pattern in re.findall(r'\b(\w+)\.r?glob\("([^"]+)"\)', text)
-                      if name in folders]
-            for chain, pattern in globs:
-                folder = "/".join(re.findall(r'"([^"]+)"', chain))
-                read |= {path.relative_to(REPO).as_posix() for path in (REPO / folder).glob(pattern)}
-            for names in re.findall(r"\bREPO\s*/\s*(\w+) for \1 in ([A-Z_]+)\b", text):
-                listed = re.search(rf"^{names[1]} = \((.*?)\)$", text, re.M | re.S)
-                self.assertIsNotNone(listed, f"{module}'s {names[1]}, as this test reads it")
-                read |= set(re.findall(r'"([^"]+)"', listed[1]))
+            read: set[tuple[str, str | None]] = set()  # (path, the class that reads it)
+            folders = {"REPO": "", "TOOLS": "tools"}
+            folders |= {name: relative(base, chain)
+                        for name, base, chain in re.findall(rf"^\s*(\w+) = {root}\s*$", text, re.M)}
+            for found in re.finditer(root, text):
+                read.add((relative(found[1], found[2]), owner(text, found.start())))
+            # (folder, pattern, "r" for an rglob, where it is read)
+            globs = [(relative(found[1], found[2]), found[4], found[3], found.start())
+                     for found in re.finditer(rf'\({root}\)\.(r?)glob\("([^"]+)"\)', text)]
+            globs += [(folders[found[1]], found[3], found[2], found.start())
+                      for found in re.finditer(r'\b(\w+)\.(r?)glob\("([^"]+)"\)', text) if found[1] in folders]
+            for folder, pattern, recursive, at in globs:
+                files = (REPO / folder).rglob(pattern) if recursive else (REPO / folder).glob(pattern)
+                read |= {(path.relative_to(REPO).as_posix(), owner(text, at)) for path in files}
+            for found in re.finditer(r"\bREPO\s*/\s*(\w+) for \1 in ([A-Z_]+)\b", text):
+                names = re.search(rf"^{found[2]} = \((.*?)\)$", text, re.M | re.S)
+                self.assertIsNotNone(names, f"{module}'s {found[2]}, as this test reads it")
+                read |= {(path, owner(text, found.start())) for path in re.findall(r'"([^"]+)"', names[1])}
             if re.search(r'(?:\bREPO|\bTOOLS\.parent)\s*/\s*"\.github/workflows"', text):
-                read |= {f".github/workflows/{name}" for name in re.findall(r'"([\w-]+\.yml)"', text)}
-            for path in sorted(read):
-                if path.startswith("tools/") or not (REPO / path).is_file() or (module, path) in named_only:
+                read |= {(f".github/workflows/{name}", None) for name in re.findall(r'"([\w-]+\.yml)"', text)}
+            for path, case in sorted(read, key=lambda pair: (pair[0], pair[1] or "")):
+                if path not in tracked or (module, path) in named_only:
                     continue
-                with self.subTest(test=module, path=path):
+                if any(fnmatchcase(path, pattern) for pattern in covering.SHARED):
+                    continue
+                with self.subTest(test=module, path=path, case=case):
                     covers = covering.covering([path])
                     self.assertIsNot(covers, covering.ALL, f"{path}: map it in covering.COVERS")
-                    self.assertIn(module, {name.split(".")[0] for name in covers}, f"{path}: COVERS names {covers}")
+                    if case is None:
+                        self.assertIn(module, {name.split(".")[0] for name in covers}, f"{path}: COVERS names {covers}")
+                    else:
+                        self.assertTrue({module, f"{module}.{case}"} & set(covers),
+                                        f"{path}, read in {module}.{case}: COVERS names {covers}")
 
     def test_the_reads_check_sees_globs_and_listed_names(self):
         # What the check above must find, so that a change to how the tests read files doesn't leave it seeing nothing.
         self.assertIn('workflows = REPO / ".github/workflows"', (HERE / "test_windows.py").read_text("utf8"))
         self.assertIn('workflows.glob("*.yml")', (HERE / "test_windows.py").read_text("utf8"))
         self.assertIn("REPO / name for name in " + "COPIED", (HERE / "test_release.py").read_text("utf8"))
+        self.assertIn("(TOOLS / " + '"README.md")', (HERE / "test_conform.py").read_text("utf8"), "rooted at TOOLS")
+        scripts = (HERE / "test_scripts.py").read_text("utf8")
+        self.assertIn("for script in TOOLS.rglob(" + '"*.py"):', scripts.split("\nclass SharedFilesTests(")[1],
+                      "a glob straight off TOOLS, in the class EVERY runs")
+        self.assertEqual(covering.covering(["tools/README.md"]), ["test_conform", "test_scripts.SharedFilesTests"])
         self.assertEqual(covering.covering([".github/workflows/winui-canary.yml"]), ["test_windows"])
         self.assertEqual(covering.covering(["dotnet/Laching.Core/Laching.Core.csproj", "README.md"]), ["test_release"])
+        self.assertEqual(covering.covering(["tools/landing/package.json"]), ["test_release", "test_scripts.SharedFilesTests"])
 
     def test_every_file_the_landing_tests_read_outside_the_kit_runs_them(self):
         # voice.test.ts reads the apps' beat from PhraseTiming.swift: a change to that file that neither verify.sh's

@@ -21,9 +21,10 @@
 #   .github/hooks/laching.json,
 #   .githooks/**, validate.py,
 #   {dotnet,web}/README.md, their
-#   Directory.*, the packages'
-#   csproj and the version files
-#   test_release copies (README.md...)
+#   Directory.*, every csproj in
+#   dotnet/*/ and web/src/*/, and the
+#   version files test_release copies
+#   (README.md...)
 #   tools/landing/**, the Swift         @laching/landing: types, lint, format, tests (Node 24)
 #   PhraseTiming.swift its test reads
 #   web/**                              dotnet format (web's solution), its tests (the Jobs tests only with PostgreSQL:
@@ -40,7 +41,7 @@ while [ $# -gt 0 ]; do
     --all) all=1 ;;
     --staged) mode=staged ;;
     --version) [ $# -ge 2 ] || { echo "--version needs X.Y.Z (see --help)" >&2; exit 2; }; version="$2"; shift ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -54,11 +55,11 @@ swift='^Package\.swift$|^Sources/|^Tests/|^\.swift-format$'
 dotnet='^dotnet/|^conformance/|^Tests/LachingCompanionTests/Resources/|^Tests/LachingShellTests/Resources/'
 kotlin='^kotlin/'
 # release.sh, verify.sh and release.yml are what test_release runs (verify.sh test_scripts too), and the packages'
-# READMEs, the version files and the projects and build files that pack them what it reads (or copies); fixture-art.sh
-# is what the fixture art check runs. Every workflow is what test_windows reads (no copy of the SDK check; the Windows
-# workflows it runs or reads further, release.yml among them), macos-app.yml what test_ci_macos reads too, laching.json
-# what test_conform reads, .claude/hooks/validate.py what test_hook loads, and .githooks/ what test_githooks commits
-# through. tools.yml's paths list the same files, and test_covering reads both.
+# READMEs, the version files, the build files and every project under dotnet/ and web/src/ (the tests' too) what it
+# reads (or copies); fixture-art.sh is what the fixture art check runs. Every workflow is what test_windows reads (no
+# copy of the SDK check; the Windows workflows it runs or reads further, release.yml among them), macos-app.yml what
+# test_ci_macos reads too, laching.json what test_conform reads, .claude/hooks/validate.py what test_hook loads, and
+# .githooks/ what test_githooks commits through. tools.yml's paths list the same files, and test_covering reads both.
 tools='^tools/|^Tests/Fixtures/|^scripts/(release|verify|fixture-art)\.sh$|^\.github/workflows/[^/]+\.yml$'
 tools+='|^\.github/hooks/laching\.json$|^\.githooks/|^\.claude/hooks/validate\.py$'
 tools+='|^(dotnet|web)/(README\.md|Directory\.Build\.(targets|props))$|^web/Directory\.Packages\.props$'
