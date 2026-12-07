@@ -27,7 +27,8 @@ add_path() {
   return 0
 }
 has python3 || { echo "error: python3 is required (the tools are Python)" >&2; exit 1; }
-eval "$(python3 "$TOOLS/companion.py" env)" || exit 1
+env_file="$(python3 "$TOOLS/companion.py" env)" || exit 1
+eval "$env_file"
 cd "$ROOT"
 
 # The Laching tools and the recorded voices are submodules.
