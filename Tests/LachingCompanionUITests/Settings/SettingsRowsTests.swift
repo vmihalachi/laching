@@ -20,6 +20,21 @@
             XCTAssertEqual(settings.activeStartMinute, 17 * 60 + 45)
         }
 
+        func testTheEndOfTheDayShowsAsItsLastMinute() {
+            // 24:00 (1440) is a valid end, "the end of the day"; the picker has no 24:00, so it shows 23:59, as on Windows.
+            let calendar = Self.calendar(zone: "Europe/Rome")
+            let end = ActiveHoursEditor<DefaultToggleStyle>.minuteBinding(settings, \.activeEndMinute, calendar: calendar)
+            settings.activeEndMinute = 24 * 60
+            XCTAssertEqual(end.wrappedValue, calendar.date(bySettingHour: 23, minute: 59, second: 0, of: Self.referenceDay))
+            XCTAssertEqual(settings.activeEndMinute, 24 * 60, "showing it does not save it")
+            // Moving the picker saves what it shows, the way Windows does: 23:59 is 1439.
+            end.wrappedValue = calendar.date(bySettingHour: 23, minute: 59, second: 0, of: Self.referenceDay)!
+            XCTAssertEqual(settings.activeEndMinute, 24 * 60 - 1)
+            settings.activeStartMinute = -5
+            let start = ActiveHoursEditor<DefaultToggleStyle>.minuteBinding(settings, \.activeStartMinute, calendar: calendar)
+            XCTAssertEqual(start.wrappedValue, calendar.date(bySettingHour: 0, minute: 0, second: 0, of: Self.referenceDay))
+        }
+
         /// Noon UTC on 2001-01-15, the day the editors set their times on: no time zone skips a minute of it.
         private static let referenceDay = Date(timeIntervalSinceReferenceDate: 14 * 86_400 + 12 * 3_600)
 
