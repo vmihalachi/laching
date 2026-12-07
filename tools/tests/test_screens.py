@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import avd  # noqa: E402
 import companion  # noqa: E402
 import layoutcheck  # noqa: E402
+import pillowcheck  # noqa: E402
 import screens  # noqa: E402
 import sim  # noqa: E402
 from support import FixtureAppTestCase  # noqa: E402
@@ -988,7 +989,7 @@ class PillowTests(unittest.TestCase):
             patcher = mock.patch.object(screens.sys, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(screens, "user_site", return_value=True)
+        patcher = mock.patch.object(pillowcheck, "user_site", return_value=True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1028,7 +1029,7 @@ class PillowTests(unittest.TestCase):
     def test_without_the_user_site_the_command_is_a_venv(self):
         # Under -I or -s (sys.flags.no_user_site) pip --user's Pillow is never imported, so that command would loop.
         venv = "~/.venvs/screens"
-        with mock.patch.object(screens, "user_site", return_value=False):
+        with mock.patch.object(pillowcheck, "user_site", return_value=False):
             for pillow in (None, "12.3.0"):
                 message = self.stop((3, 14, 8), pillow)
                 self.assertNotIn("--user", message)
@@ -1052,8 +1053,9 @@ class PillowTests(unittest.TestCase):
         self.assertIn("needs Python 3.11 or later", self.stop((3, 10, 14), None))
 
     def test_the_source_names_no_fallback_python(self):
-        source = (Path(screens.__file__)).read_text(encoding="utf-8")
-        self.assertNotIn('"/usr/bin/python3"', source)
+        for tool in (screens, pillowcheck):
+            source = (Path(tool.__file__)).read_text(encoding="utf-8")
+            self.assertNotIn('"/usr/bin/python3"', source)
 
 
 @unittest.skipIf(NO_PILLOW, NO_PILLOW)

@@ -2,7 +2,8 @@
 """Composes store screenshots from the captures (`screenshots.store` in companion.json): the Mac App Store's by default,
 the App Store's iPhone, iPad and iPhone Duo images, Google Play's or the Microsoft Store's with --canvas.
 
-    python3 laching/tools/store-screenshots.py [--canvas mac|iphone|ipad|duo|android-phone|android-tablet|microsoft]
+    ~/.venvs/screens/bin/python laching/tools/store-screenshots.py
+        [--canvas mac|iphone|ipad|duo|android-phone|android-tablet|microsoft]
         [--lang LANG|all]… [--only SHOT[,SHOT]] [--force] [--out DIR] [captures-dir]
 
 Each language's images land in <store.out>/<language> (<store.out>/<canvas>/<language> for an Android canvas; --out
@@ -13,7 +14,11 @@ screenshots.sh first if the windows changed) and, for any other language, the wi
 that language first (`screenshots.sh --only … --front --no-build` into build/store-captures/apple/<language>, from one
 build of the app made before the first of them, however many languages follow; a language whose windows that build
 already captured there, from the same strings, isn't captured again, and screenshots.sh says so: --force captures it);
-for an Android canvas, screenshots.out. Needs Pillow (pip3 install pillow).
+for an Android canvas, screenshots.out.
+
+Needs Python 3.11 or later with Pillow 13 or later (older Pillows have heap overflows), for example a venv's
+(pillowcheck.py's SUGGESTED_VENV, as screens.py), and stops with one line naming the install command otherwise, before
+it imports PIL: no other Python runs instead, so macOS's /usr/bin/python3 (3.9, Pillow 11.3 at most) never does.
 
 --only SHOT[,SHOT] re-renders just those images, in every language asked for, and keeps the folder's others: a shot
 is a capture's name (`session-webcam-light`) or a window's, in both appearances (`session-webcam`). Only those windows
@@ -82,10 +87,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
-
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
+import pillowcheck  # noqa: E402
+
+pillowcheck.need("store-screenshots")  # before PIL is imported: an older one has heap overflows
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont  # noqa: E402
+
 import companion  # noqa: E402
 
 ANDROID_CANVASES = {"android-phone": (1080, 1920), "android-tablet": (2560, 1600)}

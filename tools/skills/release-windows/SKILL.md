@@ -82,12 +82,13 @@ version bump must be pushed first.
 
 Skip the Store screenshots by default: every language takes long, and bug fixes rarely show in them. Render them only
 when a window `store.microsoft.shots` shows changed visibly enough that the listing would look wrong (ask the user when
-unsure):
+unsure). Run it with a Python 3.11 or later that has Pillow 13 or later, such as the venv `screens.py` uses (the tool
+names the command that makes it when the Python lacks one; `laching/tools/README.md`):
 
 ```sh
-python3 laching/tools/store-screenshots.py --canvas microsoft             # the source language, from windows.screenshots
-python3 laching/tools/store-screenshots.py --canvas microsoft --lang all  # every language: ask first
-python3 laching/tools/store-screenshots.py --canvas microsoft --lang all --only session-webcam  # one window changed
+~/.venvs/screens/bin/python laching/tools/store-screenshots.py --canvas microsoft             # the source language, from windows.screenshots
+~/.venvs/screens/bin/python laching/tools/store-screenshots.py --canvas microsoft --lang all  # every language: ask first
+~/.venvs/screens/bin/python laching/tools/store-screenshots.py --canvas microsoft --lang all --only session-webcam  # one window changed
 ```
 
 Every other language is captured in one screenshot run (from a Mac, one `vm.sh screenshots … -Language a,b,…`: one

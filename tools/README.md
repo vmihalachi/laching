@@ -28,6 +28,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`layoutcheck.py`](#check-layout-iospy-simpy-and-layoutcheckpy) | The report both device checkers end with. |
 | [`stamps.py`](#stampspy) | What each shot was rendered from, so the screenshot tools skip the unchanged ones. |
 | [`screens.py`](#screenspy) | The same screens on the Mac, Windows, iOS and Android, from one manifest. |
+| [`pillowcheck.py`](#screenspy) | The Python and Pillow the image tools need, or the one line that installs them. |
 | [`install-dev.sh`, `dev-icon.swift`](#install-devsh-and-dev-iconswift) | The Debug build in `~/Applications`, and its DEV-banded icon. |
 | [`conformance.sh`](#conformancesh) | Regenerates the app's vectors from its Swift core. |
 | [`verify.sh`](#verifysh) | Runs the checks that apply to changed paths, plus the pin check. |
@@ -490,7 +491,11 @@ hidden or front) is skipped after the build, with a line saying so (`stamps.py`)
 
 `screenshots.store.style` `zine` offsets the headline in the accent and frames the window in ink, `cjkFonts` sets a
 language in its own face, with Japanese and Chinese broken between characters, and a caption's `ios`, `windows` or
-`android` object replaces its fields on that platform's canvases (needs Pillow).
+`android` object replaces its fields on that platform's canvases.
+
+Needs Python 3.11 or later with Pillow 13 or later, as [`screens.py`](#screenspy) does and through the same check
+(`pillowcheck.py`), before it imports Pillow: run it with that venv's python
+(`~/.venvs/screens/bin/python laching/tools/store-screenshots.py`), or it stops with the one line naming the command.
 
 ## `check-layout.sh`
 
@@ -579,7 +584,7 @@ which works under `-I` too:
 
 Without them it stops with one line naming the command to run (that venv for an older Python, or for one run with
 `-I` or `-s`, where pip `--user`'s Pillow never loads; this Python's own pip otherwise). It never runs another Python
-instead.
+instead. `pillowcheck.py` is that check, which `store-screenshots.py` makes too.
 
 ## `install-dev.sh` and `dev-icon.swift`
 

@@ -53,6 +53,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/l10n.py": ("test_l10n", "test_l10n_style"),  # l10n-style.py asks it which phrases are scoped
     "tools/layoutcheck.py": ("test_screens", "test_scripts"),  # check-layout-ios.py and -android.py
     "tools/phrases.py": ("test_l10n",),
+    "tools/pillowcheck.py": ("test_screens", "test_scripts"),  # screens.py, store-screenshots.py
     "tools/release-gate.py": ("test_release_gate",),
     "tools/screens.py": ("test_screens", "test_scripts"),  # screenshots.sh, check-layout-android.py
     "tools/screenshots.sh": ("test_scripts",),

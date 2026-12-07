@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the shell scripts and the small tools of tools/: conformance.sh, screenshots.sh and install-dev.sh run
 against fake `swift` / `xcodebuild` commands over the fixture app; fonts.py's plan comes from companion.json;
-store-screenshots.py and dev-icon.swift run when Pillow and a Mac with Swift are around."""
+store-screenshots.py and dev-icon.swift run when Pillow 13 or later and a Mac with Swift are around."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import companion  # noqa: E402
 import fonts  # noqa: E402
+import pillowcheck  # noqa: E402
 from support import (  # noqa: E402
     BASH, DOTNET_HOST, HERE, NO_SHELL, TOOLS, WINDOWS, FixtureAppTestCase, fixture_app, git, search_path, shell,
 )
@@ -1156,6 +1157,9 @@ class FontsPlanTests(unittest.TestCase):
                 fonts.Plan(companion.load())
 
 
+# What store-screenshots.py would stop with in this Python (no Pillow, one older than 13, or a Python older than 3.11),
+# else None.
+NO_PILLOW = pillowcheck.problem("store-screenshots")
 # A font every Mac has, else the one most Linux machines have.
 FONT = next((font for font in (Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
                                Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
@@ -1165,10 +1169,8 @@ FONT = next((font for font in (Path("/System/Library/Fonts/Supplemental/Arial.tt
 class StoreScreenshotTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("python3") and FONT, "needs Arial or DejaVu Sans")
     def test_composes_a_store_image(self):
-        try:
-            import PIL  # noqa: F401
-        except ImportError:
-            self.skipTest("needs Pillow (pip3 install pillow)")
+        if NO_PILLOW:
+            self.skipTest(NO_PILLOW)
         with fixture_app() as root:
             data = json.loads((root / "companion.json").read_text("utf8"))
             data["screenshots"]["store"] = {"captions": "captions.json", "out": "store", "size": [1440, 900], "font": str(FONT)}
@@ -1217,14 +1219,57 @@ class StoreScreenshotTests(unittest.TestCase):
             self.assertIn("1080×2400: Google Play takes no side more than 2× the other", tall.stderr)
 
 
+class StoreScreenshotPillowTests(unittest.TestCase):
+    """store-screenshots.py stops with pillowcheck's one line, as screens.py does, in a Python without Pillow 13 or
+    later, before it imports any of PIL's modules (an older Pillow has heap overflows). A fake PIL package first on the
+    path stands in for the Pillow this Python lacks or has too old."""
+
+    MODULES = ("Image", "ImageChops", "ImageDraw", "ImageFilter", "ImageFont")
+
+    def run_tool(self, pil_init: str):
+        """The tool's run over a fake PIL whose __init__ is `pil_init`, and the PIL modules it imported."""
+        with tempfile.TemporaryDirectory() as folder:
+            fake, imported = Path(folder) / "PIL", Path(folder) / "imported.txt"
+            fake.mkdir()
+            (fake / "__init__.py").write_text(pil_init, "utf8")
+            for name in self.MODULES:
+                (fake / f"{name}.py").write_text(
+                    f"with open({str(imported)!r}, 'a', encoding='utf8') as log:\n    log.write('{name}\\n')\n", "utf8")
+            result = subprocess.run([sys.executable, str(TOOLS / "store-screenshots.py"), "--canvas", "microsoft"],
+                                    cwd=folder, env={**os.environ, "PYTHONPATH": folder}, capture_output=True,
+                                    encoding="utf8")
+            return result, imported.read_text("utf8").split() if imported.exists() else []
+
+    def assert_stops(self, pil_init: str, why: str):
+        result, imported = self.run_tool(pil_init)
+        self.assertEqual(imported, [], "PIL's modules were imported before the check")
+        self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+        line = result.stderr.rstrip("\n")
+        self.assertNotIn("\n", line)
+        self.assertTrue(line.startswith("store-screenshots: needs "), line)
+        self.assertIn("'Pillow>=13'", line)
+        self.assertIn("needs Python 3.11 or later" if sys.version_info < (3, 11) else why, line)
+
+    def test_an_older_pillow_stops_before_pil_is_imported(self):
+        self.assert_stops("__version__ = '12.3.0'\n", "has Pillow 12.3.0")
+
+    def test_no_pillow_stops_naming_the_install_command(self):
+        self.assert_stops("raise ImportError('no Pillow here')\n", "lacks")
+
+    def test_an_older_python_is_told_to_run_this_file_from_the_venv(self):
+        line = pillowcheck.problem("store-screenshots", (3, 9, 6), find=lambda: "11.3.0")
+        self.assertTrue(line.startswith("store-screenshots: needs Python 3.11 or later"), line)
+        self.assertIn("(~/.venvs/screens/bin/python laching/tools/store-screenshots.py ...)", line)
+        self.assertIsNone(pillowcheck.problem("store-screenshots", (3, 14, 8), find=lambda: "13.0.0"))
+
+
 class MicrosoftStoreScreenshotTests(FixtureAppTestCase):
     """--canvas microsoft: Windows captures centered unscaled on 3840 × 2160, from synthetic windows."""
 
     def setUp(self):
-        try:
-            from PIL import Image, ImageDraw
-        except ImportError:
-            self.skipTest("needs Pillow (pip3 install pillow)")
+        if NO_PILLOW:
+            self.skipTest(NO_PILLOW)
+        from PIL import Image, ImageDraw
         super().setUp()
         self.Image, self.ImageDraw = Image, ImageDraw
         self.config_path = self.root / "companion.json"
@@ -1568,10 +1613,9 @@ class IosStoreScreenshotTests(FixtureAppTestCase):
     """--canvas iphone|ipad|duo: the App Store's portrait images from the simulator's screens."""
 
     def setUp(self):
-        try:
-            from PIL import Image
-        except ImportError:
-            self.skipTest("needs Pillow (pip3 install pillow)")
+        if NO_PILLOW:
+            self.skipTest(NO_PILLOW)
+        from PIL import Image
         if not FONT:
             self.skipTest("needs Arial or DejaVu Sans")
         super().setUp()
@@ -1684,10 +1728,9 @@ class MacAndroidStoreScreenshotTests(FixtureAppTestCase):
     SCREEN = (13, 151, 77)
 
     def setUp(self):
-        try:
-            from PIL import Image
-        except ImportError:
-            self.skipTest("needs Pillow (pip3 install pillow)")
+        if NO_PILLOW:
+            self.skipTest(NO_PILLOW)
+        from PIL import Image
         if not FONT:
             self.skipTest("needs Arial or DejaVu Sans")
         super().setUp()
@@ -1930,10 +1973,8 @@ class CaptionWrapTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        try:
-            import PIL  # noqa: F401
-        except ImportError:
-            raise unittest.SkipTest("needs Pillow (pip3 install pillow)")
+        if NO_PILLOW:
+            raise unittest.SkipTest(NO_PILLOW)
         spec = importlib.util.spec_from_file_location("store_screenshots", TOOLS / "store-screenshots.py")
         cls.tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.tool)
