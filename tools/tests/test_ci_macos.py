@@ -218,13 +218,17 @@ class SmokeReleaseTests(FixtureAppTestCase):
         self.assertIn("The app quit within 9 s", done.stderr)
 
     def test_a_crash_report_fails_even_while_the_app_runs(self):
-        # The report is written first, then the app keeps running: written after a sleep, a loaded machine could end
-        # the window before it. It is still newer than the marker, which the script makes before it starts the app.
+        # The report comes a tick or more in, then the app keeps running. The script looks for it on every tick and
+        # stops there, so the long window costs nothing and a loaded machine, slow to write the report, stays inside
+        # it (a short window could end, and kill the app, before the report was written: #365).
         reports = '"$HOME/Library/Logs/DiagnosticReports"'
-        done = self.smoke(quits=False, seconds=3,
-                          then=f"mkdir -p {reports}\necho 'EXC_BAD_ACCESS' > {reports}/Fixture-2026-11-02.ips\n")
+        started = time.monotonic()
+        done = self.smoke(quits=False, seconds=30, then=f"sleep 1\nmkdir -p {reports}\n"
+                          f"echo 'EXC_BAD_ACCESS' > {reports}/Fixture-2026-11-02.ips\n")
+        self.assertLess(time.monotonic() - started, 20)
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn("Running after 3 s.", done.stdout)
+        self.assertIn("Still running when a crash report appeared", done.stdout)
+        self.assertNotIn("Running after", done.stdout)
         self.assertIn("Fixture-2026-11-02.ips", done.stderr)
         self.assertIn("EXC_BAD_ACCESS", done.stderr)
 

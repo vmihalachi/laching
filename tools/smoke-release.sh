@@ -37,18 +37,24 @@ binary="$app/Contents/MacOS/$MAC_APP_NAME"
 reports="$HOME/Library/Logs/DiagnosticReports"
 marker="$(mktemp)"
 log="$(mktemp)"
+crash_report() { find "$reports" -newer "$marker" -name "$MAC_APP_NAME*" 2>/dev/null | head -1 || true; }
 "$binary" >"$log" 2>&1 &
 pid=$!
-# Looks every 0.2 s for the whole window: a quit is seen at once, however late in the window it comes, and a slow
-# machine stretches the window rather than shortening it.
+# Looks every 0.2 s for the whole window: a quit or a crash report is seen at once, however late in the window it
+# comes, and a slow machine stretches the window rather than shortening it.
 for ((tick = 0; tick < seconds * 5; tick++)); do
   kill -0 "$pid" 2>/dev/null || break
+  [[ -z "$(crash_report)" ]] || break
   sleep 0.2
 done
 
 status=0
 if kill -0 "$pid" 2>/dev/null; then
-  echo "Running after $seconds s."
+  if ((tick < seconds * 5)); then
+    echo "Still running when a crash report appeared, $((tick / 5)) s in."
+  else
+    echo "Running after $seconds s."
+  fi
   kill "$pid"
   wait "$pid" 2>/dev/null || true
 else
@@ -57,7 +63,8 @@ else
   status=1
 fi
 # A crash leaves a report even when the process is already gone.
-if crash="$(find "$reports" -newer "$marker" -name "$MAC_APP_NAME*" 2>/dev/null | head -1)" && [[ -n "$crash" ]]; then
+crash="$(crash_report)"
+if [[ -n "$crash" ]]; then
   echo "Crash report: $crash" >&2
   head -60 "$crash" >&2
   status=1
