@@ -103,7 +103,8 @@ The steps, from the submodule to an Android app's Gradle build: [`docs/getting-s
 
 ## `companion.py`
 
-Loads and validates `companion.json`; `get`, `path`, `root`, `validate`, `env` (paths and path patterns for shell),
+Loads and validates `companion.json`; `get`, `path`, `root`, `validate`, `env` (paths and path patterns for shell;
+it stops, naming the key, on a folder `companion.json` names that is a symlink out of the root),
 `pins` (the Laching version everywhere it's pinned), `bump` (every pin to a release), `nuget-listed` (the wait for
 NuGet.org that `bump` and the release run share), `link`/`unlink` (build against a Laching checkout): below,
 [*Moving to a release, or trying one first*](#moving-to-a-release-or-trying-one-first);

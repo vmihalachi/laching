@@ -238,11 +238,25 @@ def ere(text: str) -> str:
 
 
 def derived(config: Config) -> dict[str, str]:
-    """Paths relative to the root (POSIX, "" when absent) and the path patterns of the checks, by name."""
+    """Paths relative to the root (POSIX, "" when absent) and the path patterns of the checks, by name. Exits with a
+    message naming the key when a folder it names leads out of the root (a symlink to a repository cloned beside the
+    app, or a `../` path), which has no root-relative name."""
+
+    def in_root(path: Path, key: str, written: str) -> str:
+        if path.is_relative_to(config.root):
+            return path.relative_to(config.root).as_posix()
+        if Path(os.path.normpath(config.root / written)).is_relative_to(config.root):
+            sys.exit(f"companion: {config.root / FILE}: {key} ({written}) is a symlink out of the root, to {path}; "
+                     "the tools name every folder from the root, so keep it inside")
+        sys.exit(f"companion: {config.root / FILE}: {key} ({written}) is outside the root, at {path}; "
+                 "the tools name every folder from the root, so keep it inside")
 
     def rel(dotted: str, base: str | None = None) -> str:
         path = config.path(dotted, base)
-        return path.relative_to(config.root).as_posix() if path else ""
+        if not path:
+            return ""
+        written = config.get(dotted)
+        return in_root(path, dotted, f"{config.get(base)}/{written}" if base else written)
 
     mac, core, app, tests = rel("mac.dir"), rel("mac.core", "mac.dir"), rel("mac.app", "mac.dir"), rel("mac.tests", "mac.dir")
     windows, conformance = rel("windows.dir"), rel("conformance.dir")
@@ -270,7 +284,7 @@ def derived(config: Config) -> dict[str, str]:
         "MAC_APP": app,
         "MAC_TESTS": tests,
         "MAC_CORE": core,
-        "DERIVED": config.derived_data.relative_to(config.root).as_posix(),
+        "DERIVED": rel("mac.derivedData") or in_root(config.derived_data, "mac.dir", f"{mac}/build/dd.noindex"),
         # xcodebuild's compilation-cache settings, space-separated: `xcodebuild … $XCODE_CACHE` (xcode_cache_settings).
         "XCODE_CACHE": " ".join(xcode_cache_settings()),
         "XCODE_CACHE_MAPPED": " ".join(xcode_cache_settings(mapped=True)),
