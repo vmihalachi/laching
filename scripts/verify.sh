@@ -17,13 +17,13 @@
 #                                       (ANDROID_HOME or ANDROID_SDK_ROOT, or sdk.dir in kotlin/local.properties)
 #   tools/**, Tests/Fixtures/**,        the tools' Python tests (with --fast, the ones that cover the changed paths:
 #   scripts/{release,verify,            tools/tests/covering.py), fixture art current
-#   fixture-art}.sh, release.yml,
-#   tools.yml,
-#   windows-{app,release,core}.yml,
+#   fixture-art}.sh, every workflow,
 #   .github/hooks/laching.json,
-#   .githooks/**,
-#   {dotnet,web}/README.md and
-#   Directory.Build.targets
+#   .githooks/**, validate.py,
+#   {dotnet,web}/README.md, their
+#   Directory.*, the packages'
+#   csproj and the version files
+#   test_release copies (README.md...)
 #   tools/landing/**, the Swift         @laching/landing: types, lint, format, tests (Node 24)
 #   PhraseTiming.swift its test reads
 #   web/**                              dotnet format (web's solution), its tests (the Jobs tests only with PostgreSQL:
@@ -54,14 +54,16 @@ swift='^Package\.swift$|^Sources/|^Tests/|^\.swift-format$'
 dotnet='^dotnet/|^conformance/|^Tests/LachingCompanionTests/Resources/|^Tests/LachingShellTests/Resources/'
 kotlin='^kotlin/'
 # release.sh, verify.sh and release.yml are what test_release runs (verify.sh test_scripts too), and the packages'
-# READMEs and the build files that pack them what it reads; fixture-art.sh is what the fixture art check runs. The
-# Windows workflows are what test_windows runs or reads, laching.json what test_conform reads, and .githooks/ what
-# test_githooks commits through. tools.yml's paths list the same files, and test_covering reads both, so tools.yml
-# itself is here too.
-tools='^tools/|^Tests/Fixtures/|^scripts/(release|verify|fixture-art)\.sh$|^\.github/workflows/release\.yml$'
-tools+='|^\.github/hooks/laching\.json$|^\.githooks/'
-tools+='|^\.github/workflows/(tools|windows-(app|release|core))\.yml$'
-tools+='|^(dotnet|web)/(README\.md|Directory\.Build\.targets)$'
+# READMEs, the version files and the projects and build files that pack them what it reads (or copies); fixture-art.sh
+# is what the fixture art check runs. Every workflow is what test_windows reads (no copy of the SDK check; the Windows
+# workflows it runs or reads further, release.yml among them), macos-app.yml what test_ci_macos reads too, laching.json
+# what test_conform reads, .claude/hooks/validate.py what test_hook loads, and .githooks/ what test_githooks commits
+# through. tools.yml's paths list the same files, and test_covering reads both.
+tools='^tools/|^Tests/Fixtures/|^scripts/(release|verify|fixture-art)\.sh$|^\.github/workflows/[^/]+\.yml$'
+tools+='|^\.github/hooks/laching\.json$|^\.githooks/|^\.claude/hooks/validate\.py$'
+tools+='|^(dotnet|web)/(README\.md|Directory\.Build\.(targets|props))$|^web/Directory\.Packages\.props$'
+tools+='|^(dotnet|web/src)/[^/]+/[^/]+\.csproj$'
+tools+='|^Sources/LachingCore/Laching\.swift$|^kotlin/gradle\.properties$|^README\.md$|^site/index\.html$'
 # PhraseTiming.swift is what the kit's voice test reads the apps' beat from (test_covering checks the files its tests
 # read are all here, and in tools.yml's paths).
 landing='^tools/landing/|^Sources/LachingCompanion/Phrases/PhraseTiming\.swift$'

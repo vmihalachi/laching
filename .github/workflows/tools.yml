@@ -5,7 +5,9 @@ name: Tools
 # @laching/landing package (tools/landing, Node 24). release.yml calls it (workflow_call) with the commit it plans to
 # tag, and tags nothing unless the tools pass: the apps run them from the submodule. Called, only the tools job runs:
 # release.yml's own landing job tests and packs @laching/landing. PhraseTiming.swift is in the paths because the landing
-# package's voice test reads the apps' beat from it: a pull request that changes the beat runs that test.
+# package's voice test reads the apps' beat from it: a pull request that changes the beat runs that test. The other
+# files outside tools/ are what the tools tests run or read (tools/tests/covering.py maps each to its tests): every
+# workflow, which test_windows reads, and the version and project files test_release copies.
 on:
   push:
     branches:
@@ -16,17 +18,23 @@ on:
       - "scripts/fixture-art.sh"
       - "scripts/release.sh"
       - "scripts/verify.sh"
-      - ".github/workflows/release.yml"
-      - ".github/workflows/windows-app.yml"
-      - ".github/workflows/windows-core.yml"
-      - ".github/workflows/windows-release.yml"
-      - ".github/workflows/tools.yml"
+      - ".github/workflows/*.yml"
       - ".github/hooks/laching.json"
+      - ".claude/hooks/validate.py"
       - ".githooks/**"
       - "dotnet/README.md"
       - "dotnet/Directory.Build.targets"
+      - "dotnet/Directory.Build.props"
+      - "dotnet/*/*.csproj"
       - "web/README.md"
       - "web/Directory.Build.targets"
+      - "web/Directory.Build.props"
+      - "web/Directory.Packages.props"
+      - "web/src/*/*.csproj"
+      - "Sources/LachingCore/Laching.swift"
+      - "kotlin/gradle.properties"
+      - "README.md"
+      - "site/index.html"
       - "Sources/LachingCompanion/Phrases/PhraseTiming.swift"
   pull_request:
     paths:
@@ -35,17 +43,23 @@ on:
       - "scripts/fixture-art.sh"
       - "scripts/release.sh"
       - "scripts/verify.sh"
-      - ".github/workflows/release.yml"
-      - ".github/workflows/windows-app.yml"
-      - ".github/workflows/windows-core.yml"
-      - ".github/workflows/windows-release.yml"
-      - ".github/workflows/tools.yml"
+      - ".github/workflows/*.yml"
       - ".github/hooks/laching.json"
+      - ".claude/hooks/validate.py"
       - ".githooks/**"
       - "dotnet/README.md"
       - "dotnet/Directory.Build.targets"
+      - "dotnet/Directory.Build.props"
+      - "dotnet/*/*.csproj"
       - "web/README.md"
       - "web/Directory.Build.targets"
+      - "web/Directory.Build.props"
+      - "web/Directory.Packages.props"
+      - "web/src/*/*.csproj"
+      - "Sources/LachingCore/Laching.swift"
+      - "kotlin/gradle.properties"
+      - "README.md"
+      - "site/index.html"
       - "Sources/LachingCompanion/Phrases/PhraseTiming.swift"
   workflow_dispatch:
   workflow_call:
