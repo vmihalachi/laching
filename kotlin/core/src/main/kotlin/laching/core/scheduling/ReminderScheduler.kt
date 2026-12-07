@@ -22,8 +22,11 @@ public class ReminderScheduler(
     private val clock: Clock,
     private val idle: IdleTimeProvider,
     private val busy: BusyStateProvider = NeverBusy,
-    /** The zone whose calendar decides days, weekdays and the active window. */
-    public val timeZone: ZoneId = ZoneId.systemDefault(),
+    /**
+     * The zone whose calendar decides days, weekdays, quiet hours, the active window and [endOfToday]. Set it when the
+     * device's zone changes, as Swift's `calendar` and C#'s `TimeZone` are: the pause and the next reminder are kept.
+     */
+    public var timeZone: ZoneId = ZoneId.systemDefault(),
     private val random: RandomSource = SystemRandom(),
 ) {
     public var config: SchedulerConfig = config
