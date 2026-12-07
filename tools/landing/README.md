@@ -45,6 +45,11 @@ code the page's own script saves as `localStorage.lang` when a switcher link (`[
 exactly, so a saved default language stays. Without one it sends a visitor by their browser's first language (a code,
 an alias or the same base), skipping the `notFor` tags.
 
+`{{languageSwitcher}}` as `"menu"` (the default) shows the current language's code in its `<summary>` and names it by
+that code first: `aria-label="DE, Sprache: Deutsch"` is the code, the switcher's label (the locale's
+`nav.languageLabel`, or `languageSwitcherLabel`) and the native name. The name then holds the words on screen, so a
+voice control user can say "click DE" (WCAG 2.5.3, Label in Name).
+
 Every page the kit builds (the home pages, `404.html`, the legal pages and `pages`) gets `themeScript` at the end of
 its head, after its `theme-color` metas: before the first paint it sets the theme the page's toggle saved
 (`localStorage.theme`, `"light"` or `"dark"`) as `data-theme` on `<html>` and gives every `theme-color` meta the
