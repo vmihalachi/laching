@@ -70,6 +70,8 @@ ROOT = Path(".")
 CONFIG = None
 NAMES: dict = {}
 LINKS: dict = {}  # where a folder companion.json names, or one right inside it, leads out of the root → its name
+ALIASES: list = []  # every (where it leads, its name) of those links, two to one place included, for `names`
+GIVEN_ROOT = Path(".")  # the root as given, before links: a path through a linked root is named from it (`guarded`)
 NAMED: set = set()  # the paths in the root companion.json names (`InRoot.path`), for `link_below`
 L10N = ""
 GUARDED: list = []  # (pattern, why, blocks reads, blocks edits)
@@ -128,6 +130,7 @@ class InRoot(companion.Config):
         if not kept.is_relative_to(self.root):  # outside the checkout as companion.json writes it, too
             return resolved
         LINKS[resolved] = kept.relative_to(self.root).as_posix()
+        ALIASES.append((resolved, LINKS[resolved]))
         NAMED.add(kept)
         return kept
 
@@ -147,16 +150,21 @@ def link_below():
             except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
                 continue
             if target is not None and not target.is_relative_to(ROOT):
-                LINKS.setdefault(target, (folder / entry.name).relative_to(ROOT).as_posix())
+                name = (folder / entry.name).relative_to(ROOT).as_posix()
+                LINKS.setdefault(target, name)
+                ALIASES.append((target, name))
 
 
 def setup(root=None):
     """Reads companion.json at `root` ($CLAUDE_PROJECT_DIR, else found from the current directory)."""
     global ROOT, CONFIG, NAMES, L10N, GUARDED, I18N, SLOW, RAN, MAC_UI, WINDOWS_UI, ANDROID_UI, BIG_LINES, LONG_TOKENS
     global WAIT_SECONDS
+    global GIVEN_ROOT
     root = Path(root or os.environ.get("CLAUDE_PROJECT_DIR") or companion.find_root())
+    GIVEN_ROOT = Path(os.path.normpath(root.absolute()))
     loaded = companion.load(root)
     LINKS.clear()
+    ALIASES.clear()
     NAMED.clear()
     CONFIG = InRoot(loaded.data, loaded.root)
     ROOT = CONFIG.root
@@ -329,12 +337,26 @@ def rel(path):
     return name if name is not None else companion.rel(path, ROOT)
 
 
+def names(path):
+    """Every name `path` has in the root: `rel`'s, and one through each link out of the root (`ALIASES`) that leads to
+    it, so two links to one place (voices/ and macos/Voice → voices/Voice) can't pick a name no guard matches."""
+    found = [rel(path)]
+    try:
+        resolved = Path(path).resolve()
+    except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
+        return found
+    found += [(Path(name) / resolved.relative_to(target)).as_posix() for target, name in ALIASES
+              if resolved.is_relative_to(target)]
+    return found
+
+
 def guarded(path, for_edit):
-    """The reason `path` is guarded, by its name in the root or by the name it was given (a link named like a guarded
-    file that leads to one named otherwise)."""
+    """The reason `path` is guarded, by any of its names in the root (`names`) or by the name it was given (a link
+    named like a guarded file that leads to one named otherwise), from the root as resolved or as given."""
     given = Path(os.path.normpath(Path(path).absolute()))  # as written, no link followed
-    given = given.relative_to(ROOT.absolute()).as_posix() if given.is_relative_to(ROOT.absolute()) else str(path)
-    for name in dict.fromkeys((rel(path), given.replace("\\", "/"))):
+    given = next((given.relative_to(root).as_posix() for root in (ROOT.absolute(), GIVEN_ROOT)
+                  if given.is_relative_to(root)), str(path))
+    for name in dict.fromkeys((*names(path), given.replace("\\", "/"))):
         for pattern, why, reads, edits in GUARDED:
             if re.search(pattern, name) and (edits if for_edit else reads):
                 return f"{name}: {why}"
