@@ -68,6 +68,7 @@ import companion  # noqa: E402
 ROOT = Path(".")
 CONFIG = None
 NAMES: dict = {}
+LINKS: dict = {}  # where a folder companion.json names leads when it links out of the root → its root-relative name
 L10N = ""
 GUARDED: list = []  # (pattern, why, blocks reads, blocks edits)
 I18N = None
@@ -108,12 +109,32 @@ COPILOT_TOOLS = {"bash": "Bash", "powershell": "Bash", "view": "Read", "edit": "
 Claude's."""
 
 
+class InRoot(companion.Config):
+    """companion.json read as `companion.Config` reads it, except that a path whose folder is a symlink out of the root
+    (a voices repository cloned beside the app) stays at its place in the checkout instead of where the link leads, and
+    `LINKS` maps where it leads back to that place. Without it `companion.derived` can't name the folder from the root
+    and raises, which fails the hook open: every guard off, not only that folder's."""
+
+    def path(self, dotted, base=None):
+        resolved = super().path(dotted, base)
+        if resolved is None or resolved.is_relative_to(self.root):
+            return resolved
+        folder = self.path(base) if base else self.root
+        kept = Path(os.path.normpath(folder / self.get(dotted)))
+        if not kept.is_relative_to(self.root):  # outside the checkout as companion.json writes it, too
+            return resolved
+        LINKS[resolved] = kept.relative_to(self.root).as_posix()
+        return kept
+
+
 def setup(root=None):
     """Reads companion.json at `root` ($CLAUDE_PROJECT_DIR, else found from the current directory)."""
     global ROOT, CONFIG, NAMES, L10N, GUARDED, I18N, SLOW, RAN, MAC_UI, WINDOWS_UI, ANDROID_UI, BIG_LINES, LONG_TOKENS
     global WAIT_SECONDS
     root = Path(root or os.environ.get("CLAUDE_PROJECT_DIR") or companion.find_root())
-    CONFIG = companion.load(root)
+    loaded = companion.load(root)
+    LINKS.clear()
+    CONFIG = InRoot(loaded.data, loaded.root)
     ROOT = CONFIG.root
     NAMES = companion.derived(CONFIG)
     ere = companion.ere
@@ -250,9 +271,26 @@ def baseline(tools):
     }
 
 
+def in_root(path):
+    """`path`'s root-relative name with forward slashes, a file under a folder that links out of the root (`LINKS`)
+    included, through the link or its real path; None outside the checkout."""
+    resolved = Path(path).resolve()
+    if resolved.is_relative_to(ROOT.resolve()):
+        return resolved.relative_to(ROOT.resolve()).as_posix()
+    for target, name in LINKS.items():
+        if resolved.is_relative_to(target):
+            return (Path(name) / resolved.relative_to(target)).as_posix()
+    return None
+
+
 def rel(path):
-    """Root-relative with forward slashes on every OS, so the path patterns match on Windows too."""
-    return companion.rel(path, ROOT)
+    """Root-relative with forward slashes on every OS, so the path patterns match on Windows too; a path outside the
+    checkout as given."""
+    try:
+        name = in_root(path)
+    except OSError:
+        name = None
+    return name if name is not None else companion.rel(path, ROOT)
 
 
 def guarded(path, for_edit):
@@ -1018,10 +1056,9 @@ def named_files(command, cwd=None):
     base, found = Path(cwd) if cwd else ROOT, []
     for word in list(dict.fromkeys(re.findall(r"[^\s'\"`|;&<>()=]+", command)))[:500]:
         try:
-            path = (base / word).resolve()
-            if not path.is_file():
+            path = base / word
+            if not path.is_file() or (name := in_root(path)) is None:
                 continue
-            name = path.relative_to(ROOT.resolve()).as_posix()
         except (OSError, ValueError):
             continue
         if not (name == ".git" or name.startswith(".git/")) and name not in found:
