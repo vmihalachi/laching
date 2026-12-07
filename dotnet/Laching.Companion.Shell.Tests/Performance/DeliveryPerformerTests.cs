@@ -120,6 +120,32 @@ public sealed class DeliveryPerformerTests : IDisposable
     }
 
     [Fact]
+    public void AChimeOnlyLinePlaysTheBlip()
+    {
+        var speaker = new FakeSpeaker();
+        var chime = new FakeChime();
+        var performer = Performer(speaker, chime);
+        performer.BlipSound = "blip";
+        performer.Perform(Delivery("general-a1", speak: false, chime: true), settings, null);
+        Assert.Equal(["blip"], chime.Played);
+        Assert.Empty(speaker.Spoken);
+        Assert.Equal(["Fixture line, general, flavor a, weight 1 [phrase.general-a1]"], bubbles);
+        Assert.Empty(events); // nothing is spoken
+    }
+
+    [Fact]
+    public void AChimeOnlyJokePlaysTheBlipOnce()
+    {
+        var chime = new FakeChime();
+        var performer = Performer(new FakeSpeaker(), chime);
+        performer.BlipSound = "blip";
+        performer.Perform(Delivery("joke-1", speak: false, chime: true), settings, null);
+        timers.RunNext();
+        Assert.Equal([Setup, Punchline], bubbles);
+        Assert.Equal(["blip"], chime.Played); // with the setup, not again with the punchline
+    }
+
+    [Fact]
     public void ATunePlaysOnTheChimeWithItsBubble()
     {
         var speaker = new FakeSpeaker();
@@ -177,6 +203,19 @@ public sealed class DeliveryPerformerTests : IDisposable
         performer.Perform(Delivery("joke-1"), settings, "male");
         Assert.Empty(speaker.Spoken);
         Assert.Equal([Setup], bubbles); // shown, not said
+    }
+
+    [Fact]
+    public void AnUnsaidLineStillPlaysTheBlip()
+    {
+        var speaker = new FakeSpeaker();
+        var chime = new FakeChime();
+        var performer = Performer(speaker, chime, Voices(new() { ["joke-1.1"] = Setup }));
+        performer.BlipSound = "blip";
+        performer.Perform(Delivery("general-a1", chime: true), settings, "male");
+        Assert.Equal(["blip"], chime.Played);
+        Assert.Empty(speaker.Spoken);
+        Assert.Equal(["Fixture line, general, flavor a, weight 1 [phrase.general-a1]"], bubbles); // shown, not said
     }
 
     [Fact]

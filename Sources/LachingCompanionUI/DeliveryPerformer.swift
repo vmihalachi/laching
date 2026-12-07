@@ -23,7 +23,8 @@
         public var localize: (_ catalogKey: String, _ source: String) -> String = { _, source in source }
         /// The bubble while a tune plays, such as "♪ hm hm hmm ♪".
         public var tuneBubbleText: () -> String = { "♪" }
-        /// The sound played before the words when the chime channel is on; nil plays none.
+        /// The sound played when the chime channel is on: before the words, or on its own when nothing is spoken; nil
+        /// plays none.
         public var blipSound: String?
         /// The bubble shows this text: the line, or the part of a joke being told.
         public var onBubble: ((String) -> Void)?
@@ -88,6 +89,7 @@
             onBubble?(parts[0])
             if parts.count == 1 { notify?(parts[0]) }
             guard let clips else {
+                if plan.chime, let blipSound { chime.play(blipSound, volume: settings.speechVolume, completion: nil) }
                 showSilently(parts, from: 0, notify: notify, generation: current)
                 return
             }

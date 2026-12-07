@@ -57,7 +57,7 @@ public sealed class DeliveryPerformer
     /// <summary>The bubble while a tune plays, such as "♪ hm hm hmm ♪".</summary>
     public Func<string> TuneBubbleText { get; set; } = () => "♪";
 
-    /// <summary>The sound played before the words when the chime channel is on; null plays none.</summary>
+    /// <summary>The sound played when the chime channel is on: before the words, or on its own when nothing is spoken; null plays none.</summary>
     public string? BlipSound { get; set; }
 
     /// <summary>The bubble shows this text: the line, or the part of a joke being told.</summary>
@@ -110,6 +110,8 @@ public sealed class DeliveryPerformer
             notify?.Invoke(parts[0]);
         if (clips is null)
         {
+            if (plan.Chime && BlipSound is { } alone)
+                Chime.Play(alone, settings.SpeechVolume, null);
             ShowSilently(parts, 0, notify, current);
             return;
         }
