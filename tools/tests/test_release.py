@@ -217,6 +217,22 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(">0.13.2</LachingWebVersion>", self.read("web/Directory.Build.props"))
         self.assertEqual(self.out("web", "0.13.2"), "ship (LachingWebVersion is 0.13.2 already)", "the same after")
 
+    def test_bump_stops_before_writing_when_either_check_dies(self):
+        # Each check's status on its own line: in one assignment-only command the status is the last substitution's,
+        # so a dying NuGet check left a half-bumped tree and exit 0.
+        for props, element in (("dotnet/Directory.Build.props", "LachingVersion"),
+                               ("web/Directory.Build.props", "LachingWebVersion")):
+            with self.subTest(element=element):
+                self.git("reset", "-q", "--hard", "v0.13.0")
+                self.write(props, re.sub(rf"(<{element}[^>]*>)[^<]+", r"\g<1>0.12.9", self.read(props)))
+                self.commit(f"{element} without a tag")
+                self.change("tools/a.py")
+                done = self.run_release("bump", "0.13.1")
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertIn(f"{element} is 0.12.9, which has no tag v0.12.9", done.stderr)
+                self.assertNotIn("Bumped", done.stdout)
+                self.assertEqual(self.git("status", "--porcelain"), "", "nothing written")
+
     def test_landing_ships_when_it_changed_since_npms_version(self):
         self.assertEqual(self.out("landing"), "no (tools/landing is unchanged since 0.13.0, the version on npm)")
         self.change("tools/landing/src/index.ts")

@@ -8,7 +8,7 @@
     public typealias SVGPath = LachingCore.SVGPath
     /// `LachingCore.Wobble`: the seeded hand-drawn wobble for sampled polylines.
     public typealias Wobble = LachingCore.Wobble
-    /// `LachingCore.Keyframes`: piecewise-linear keyframe interpolation.
+    /// `LachingCore.Keyframes`: eased (smoothstep) keyframe interpolation, like CSS ease-in-out.
     public typealias Keyframes = LachingCore.Keyframes
     /// `LachingCore.Polyline`: point lists for simple shapes.
     public typealias Polyline = LachingCore.Polyline
