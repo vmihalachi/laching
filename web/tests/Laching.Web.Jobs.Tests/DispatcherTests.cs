@@ -100,6 +100,32 @@ public sealed class DispatcherTests
     }
 
     [Fact]
+    public async Task An_error_with_a_NUL_is_still_recorded()
+    {
+        var error = await FailWithAsync("Unexpected character '\0' in the response.");
+
+        Assert.Equal("System.InvalidOperationException: Unexpected character '\uFFFD' in the response.", error);
+    }
+
+    [Fact]
+    public async Task An_error_cut_inside_a_surrogate_pair_is_still_recorded()
+    {
+        // The emoji's first half is the 2000th character of "type: message", so the cut would split the pair.
+        var error = await FailWithAsync(new string('a', 1999 - ErrorPrefix.Length) + "\U0001F600 and more");
+
+        Assert.Equal(1999, error.Length);
+        Assert.EndsWith("a", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_error_with_half_a_surrogate_pair_is_still_recorded()
+    {
+        var error = await FailWithAsync("bad " + (char)0xD83D + " text");
+
+        Assert.Equal("System.InvalidOperationException: bad \uFFFD text", error);
+    }
+
+    [Fact]
     public async Task A_job_whose_lease_expired_is_claimed_again()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -190,6 +216,36 @@ public sealed class DispatcherTests
         await host.StopAsync();
 
         Assert.Contains("No handler is registered for job type 'test'", job.LastError, StringComparison.Ordinal);
+    }
+
+    private const string ErrorPrefix = "System.InvalidOperationException: ";
+
+    // Runs a job whose handler throws this message until it is failed, and returns the stored error.
+    private static async Task<string> FailWithAsync(string message)
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await EnqueueAsync(database, 1);
+        using var host = database.Host(
+            options =>
+            {
+                options.MaxAttempts = 3;
+                options.BaseRetryDelay = TimeSpan.Zero;
+            },
+            services => services
+                .AddSingleton(new Failure(message))
+                .AddJobHandler<TestJob, ThrowingHandler>());
+        await host.StartAsync();
+
+        var job = (await database.WaitForAsync(jobs => jobs[0].Status == JobStatus.Failed))[0];
+        await host.StopAsync();
+
+        Assert.Equal(3, job.Attempts);
+        Assert.Null(job.LockedUntil);
+        Assert.NotNull(job.LastError);
+        Assert.StartsWith(ErrorPrefix, job.LastError, StringComparison.Ordinal);
+        Assert.InRange(job.LastError.Length, ErrorPrefix.Length + 1, 2000);
+        Assert.DoesNotContain('\0', job.LastError);
+        return job.LastError;
     }
 
     private static async Task EnqueueAsync(TestDatabase database, params int[] numbers)
