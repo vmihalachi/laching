@@ -355,7 +355,7 @@
             "appId": { "type": "string", "description": "The app's Apple ID in App Store Connect." },
             "platform": { "type": "string", "enum": ["MAC_OS", "IOS"], "description": "MAC_OS by default." },
             "releaseType": { "enum": ["MANUAL", "AFTER_APPROVAL"], "description": "How an approved version is released: push.py sets it on an editable version of every platform. Without it, a version push.py creates is manual and an existing one keeps its own." },
-            "copyright": { "type": "string" },
+            "copyright": { "type": "string", "description": "The version's copyright line: push.py sets it on the version of every platform. Without it, a version keeps its own and one push.py creates has none." },
             "locales": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Listing language → App Store Connect locale (en → en-US)." },
             "extraLocales": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } }, "description": "More App Store Connect locales a listing language fills when they exist (en → en-GB, en-CA)." },
             "baseTerritory": { "type": "string", "description": "Where a new in-app purchase's price is set (ITA); USA by default." },

@@ -10,9 +10,10 @@ A push's lines are led by the minutes and seconds since it started, and print as
 
 What it syncs, per language (companion.json's `store.apple` names the app, its locales and in-app purchases):
   text         App Information (name, subtitle, privacy URL) and the version page (description, keywords,
-               promotional text, What's New, support and marketing URLs), plus copyright and the release type
-               (`store.apple.releaseType`, MANUAL or AFTER_APPROVAL: set on an editable version when configured, and
-               manual on a version it creates without it)
+               promotional text, What's New, support and marketing URLs), plus the copyright
+               (`store.apple.copyright`: set when configured; without it the version keeps its own) and the release
+               type (`store.apple.releaseType`, MANUAL or AFTER_APPROVAL: set on an editable version when configured,
+               and manual on a version it creates without it)
   iap          each in-app purchase's display name, description, review note and review screenshot (each left alone
                when its config has none); one that doesn't exist yet is created with its price and availability
                (`store.apple.iaps`). The name and description live in a version of the purchase: a changed text
@@ -365,8 +366,9 @@ class Sync:
             self.log(f"{page.name} version {version_string}: {state}")
             if state not in EDITABLE:
                 self.log("  Not editable in this state: only the promotional text can change.")
-            # The release type follows `store.apple.releaseType` when it's set; without it, it's the owner's call.
-            want = {"copyright": self.listing.copyright}
+            # The copyright and the release type follow `store.apple.copyright` and `store.apple.releaseType` when
+            # they're set; without one, it's the owner's call (and never a null written over what the version has).
+            want = {"copyright": self.listing.copyright} if self.listing.copyright else {}
             if self.listing.release_type and state in EDITABLE:
                 want["releaseType"] = self.listing.release_type
             attrs = changed(want, version["attributes"])
@@ -375,11 +377,12 @@ class Sync:
                           lambda: self.api.update("appStoreVersions", version["id"], attrs))
         elif create:
             release = self.listing.release_type or "MANUAL"
+            attributes = {"platform": page.platform, "versionString": version_string, "releaseType": release}
+            if self.listing.copyright:
+                attributes["copyright"] = self.listing.copyright
             version = self.step(f"create {page.name} version {version_string} ({release.lower().replace('_', ' ')} release)",
-                                lambda: self.api.create(
-                "appStoreVersions", {"platform": page.platform, "versionString": version_string,
-                                     "copyright": self.listing.copyright, "releaseType": release},
-                {"app": ("apps", self.listing.app_id)}))
+                                lambda: self.api.create("appStoreVersions", attributes,
+                                                        {"app": ("apps", self.listing.app_id)}))
             if version is None and self.apply:
                 return None
             version = version or {"id": None, "attributes": {}}  # dry run: it doesn't exist yet
