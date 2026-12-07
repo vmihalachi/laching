@@ -1002,6 +1002,70 @@ class LachingVerifyTests(unittest.TestCase):
             self.assertIn(f"FAIL  {check}\n", result.stdout, result.stdout + result.stderr)
         self.assertRegex(result.stdout, r"FAIL  dotnet build \+ test \(web(, without Jobs)?\)\n")
 
+    @unittest.skipIf(WINDOWS, "verify-lib.sh runs the queued checks one after another under Git Bash")
+    def test_the_slow_checks_run_side_by_side_and_a_failure_still_fails_the_run(self):
+        """dotnet/'s tests and web/'s run at once: each fake `dotnet test` waits for the other to start. A failure
+        fails the run with the end of its log, and the other check is still reported."""
+        temp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, temp)
+        repo, fakes, meet = temp / "repo", temp / "bin", temp / "meet"
+        # The version sources too, so the run passes on them and its status is the checks'.
+        for path in ("scripts/verify.sh", "tools/verify-lib.sh", "Sources/LachingCore/Laching.swift",
+                     "kotlin/gradle.properties", "README.md", "site/index.html", "dotnet/Directory.Build.props",
+                     "web/Directory.Build.props"):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(TOOLS.parent / path, repo / path)
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repo")
+        (repo / "dotnet" / "A.cs").write_text("class A { }\n", "utf8")
+        (repo / "web" / "src").mkdir(parents=True)
+        (repo / "web" / "src" / "A.cs").write_text("class A { }\n", "utf8")
+        fakes.mkdir()
+        (fakes / "dotnet").write_text(r"""#!/bin/sh
+case " $* " in *" test "*) ;; *) exit 0 ;; esac
+mkdir -p "$MEET" && : >"$MEET/${PWD##*/}"
+tries=0
+while [ ! -f "$MEET/repo" ] || [ ! -f "$MEET/web" ]; do
+  tries=$((tries + 1))
+  [ "$tries" -le "$MEET_TRIES" ] || { echo "dotnet test in ${PWD##*/} ran alone"; exit 1; }
+  sleep 0.1
+done
+if [ "${PWD##*/}" = web ] && [ -n "${FAIL_WEB:-}" ]; then
+  n=1; while [ "$n" -le 40 ]; do echo "web test line $n"; n=$((n + 1)); done
+  exit 1
+fi
+""", "utf8")
+        (fakes / "dotnet").chmod(0o755)
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "LACHING_VERIFY_"))}
+        env.update(PATH=os.pathsep.join([str(fakes), env["PATH"]]), MEET=str(meet), MEET_TRIES="300")
+
+        def verify(*args, **extra):
+            shutil.rmtree(meet, ignore_errors=True)
+            return subprocess.run(["bash", "scripts/verify.sh", *args], cwd=repo, env={**env, **extra},
+                                  capture_output=True, encoding="utf8")
+
+        dotnet_tests = "dotnet build + test (Core, Companion, Companion.Shell, Testing)"
+        web_tests = re.compile(r"(ok|FAIL) +dotnet build \+ test \(web(, without Jobs)?\)\n")
+        result = verify()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"ok    {dotnet_tests}\n", result.stdout)
+        self.assertEqual(web_tests.search(result.stdout)[1], "ok", result.stdout)
+
+        result = verify(FAIL_WEB="1")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"ok    {dotnet_tests}\n", result.stdout)
+        failure = web_tests.search(result.stdout)
+        self.assertEqual(failure[1], "FAIL", result.stdout)
+        tail = result.stdout[failure.end():].splitlines()
+        self.assertEqual(tail[:30], [f"      web test line {n}" for n in range(11, 41)], result.stdout)
+        self.assertIn("1 check(s) failed.", result.stdout)
+
+        # One after another, the first never meets the second.
+        result = verify("--serial", MEET_TRIES="5")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"dotnet test in (repo|web) ran alone")
+
 
 class FontsPlanTests(unittest.TestCase):
     def test_the_plan_comes_from_companion_json(self):
