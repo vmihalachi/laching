@@ -22,7 +22,11 @@ WINDOWS = os.name == "nt"
 # A git hook (the pre-commit's verify.sh) exports GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE… pointing at the repository
 # being committed. Inherited, they'd turn every fixture's git (and the tools' own, run as subprocesses) on that
 # repository: a fixture's `git init --bare` re-initialized it as bare. A test that wants one sets it itself.
-for _key in [key for key in os.environ if key.startswith("GIT_")]:
+# verify-lib.sh's knobs go the same way: a person timing `LACHING_VERIFY_TIMING=1 scripts/verify.sh` would otherwise
+# give every verify.sh a test runs its ` (N s)` and `Checks took` lines, and LACHING_VERIFY_SERIAL, LACHING_CHECK_SECONDS
+# and LACHING_PROGRESS_* its order and limits. A test that wants one sets it itself.
+for _key in [key for key in os.environ
+             if key.startswith(("GIT_", "LACHING_VERIFY_", "LACHING_PROGRESS_")) or key == "LACHING_CHECK_SECONDS"]:
     del os.environ[_key]
 
 sys.path.insert(0, str(TOOLS))
