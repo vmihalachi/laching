@@ -103,12 +103,20 @@ public sealed class FileSettingsStore : ISettingsStore
         File.Move(temporary, Path, overwrite: true);
     }
 
+    /// <summary>
+    /// The file's entries, without those that have no value (a file edited by hand: <c>{}</c>, or <c>value</c> in lower
+    /// case): such an entry reads as missing anyway, and <see cref="Save"/> couldn't write it back, so it would stop
+    /// every later change. A null entry stays, it is written back as null.
+    /// </summary>
     private static Dictionary<string, StoredSetting> Load(string path)
     {
         try
         {
             if (File.Exists(path) && JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJson.Default.DictionaryStringStoredSetting) is { } stored)
-                return new Dictionary<string, StoredSetting>(stored, StringComparer.Ordinal);
+                return new Dictionary<string, StoredSetting>(
+                    stored.Where(entry => entry.Value is not { Value.ValueKind: JsonValueKind.Undefined }),
+                    StringComparer.Ordinal
+                );
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
         {

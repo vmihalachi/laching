@@ -88,6 +88,28 @@ public sealed class FileSettingsStoreTests : IDisposable
         Assert.Null(store.GetString("laching.language"));
     }
 
+    [Theory]
+    [InlineData("""{ "Type": "int" }""")]
+    [InlineData("""{}""")]
+    [InlineData("""{ "type": "string", "value": "de" }""")]
+    public void AnEntryWithoutAValueReadsAsNullAndDoesntStopLaterWrites(string entry)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+        global::System.IO.File.WriteAllText(File, $$"""{ "k": {{entry}}, "kept": { "Type": "int", "Value": 3 } }""");
+
+        var store = new FileSettingsStore(File);
+        Assert.Null(store.GetInteger("k"));
+        Assert.Null(store.GetString("k"));
+        Assert.Equal(3, store.GetInteger("kept"));
+        store.SetBool("other", true);
+
+        var reopened = new FileSettingsStore(File);
+        Assert.True(reopened.GetBool("other"));
+        Assert.Equal(3, reopened.GetInteger("kept"));
+        Assert.Null(reopened.GetInteger("k"));
+        Assert.Null(reopened.GetString("k"));
+    }
+
     [Fact]
     public void RemoveForgetsAndAnUnreadableFileStartsEmpty()
     {
