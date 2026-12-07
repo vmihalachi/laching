@@ -19,15 +19,16 @@ content, its audience, Play App Signing) are the owner's. Every later bundle goe
 
 ## Go-ahead
 
-Running this skill is the owner's go-ahead for the release to the app's **testing** track: build, apply the listing
-push (`push-google.py prepare --apply`), upload the bundle and release it there (`push-google.py release --apply`),
-push the release commits and the tag, without stopping to ask. The listing push is public: Google Play has no submit
-step, so the store page changes by itself once Google's review passes (section 4, step 7). Read each dry run and stop
-only when it shows something unexpected (a track that isn't the one meant, screenshots being replaced, a release on
-the track nobody expected). Still the owner's: **production** (apply a release to the production track, or raise its
-rollout, only when the owner asked for production in so many words; otherwise show the dry run and ask), new store
-screenshots (ask first), the upload key and the service account's key (never handle them). When another session's
-unpushed commits sit on top, push only the release's own: `git push origin <sha>:refs/heads/main`.
+Running this skill is the owner's go-ahead for the release to the app's **testing** track: build, upload the bundle
+and release it there (`push-google.py release --apply`), push the release commits and the tag, without stopping to
+ask. Read each dry run and stop only when it shows something unexpected (a track that isn't the one meant, a release
+on the track nobody expected). Still the owner's: the **listing** (`push-google.py prepare --apply` is public: Google
+Play has no submit step, so the store page changes by itself once Google's review passes, section 4, step 7; apply
+it only when the owner asked for the listing in so many words, otherwise show the dry run and ask), **production**
+(apply a release to the production track, or raise its rollout, only when the owner asked for production in so many
+words; otherwise show the dry run and ask), new store screenshots (ask first), the upload key and the service
+account's key (never handle them). When another session's unpushed commits sit on top, push only the release's own:
+`git push origin <sha>:refs/heads/main`.
 
 ## 1. Decide the version
 
@@ -89,7 +90,7 @@ credentials the dry run reads the local files alone and nothing can be applied.
    android-phone|android-tablet`):
    ```sh
    python3 laching/tools/store/push-google.py prepare [--only text,graphics,products]
-   python3 laching/tools/store/push-google.py prepare ... --apply
+   python3 laching/tools/store/push-google.py prepare ... --apply   # the owner's word first (see *Go-ahead*)
    ```
 3. **The bundle, to the testing track** the notes name:
    ```sh
