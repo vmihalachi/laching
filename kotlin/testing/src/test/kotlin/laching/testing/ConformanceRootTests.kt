@@ -39,6 +39,14 @@ class ConformanceRootTests {
     }
 
     @Test
+    fun `a scripted random's copy keeps its own values`() {
+        val values = mutableListOf(0.25, 0.5)
+        val copy = ScriptedRandom(values).copy()
+        values[0] = 0.9
+        assertEquals(0.25, copy.nextUnit())
+    }
+
+    @Test
     fun `a scripted random needs a value`() {
         val error = assertFailsWith<IllegalArgumentException> { ScriptedRandom(emptyList()) }
         assertEquals("ScriptedRandom needs at least one value", error.message)

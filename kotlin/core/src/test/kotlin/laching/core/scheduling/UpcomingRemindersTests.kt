@@ -106,4 +106,27 @@ class UpcomingRemindersTests {
         assertEquals(at(10, 11, 36), s.nextFireDate, "planning leaves the random source where it was")
         assertEquals(twin.nextFireDate, s.nextFireDate)
     }
+
+    @Test
+    fun `tick fires the planned dates when the source copies`() {
+        val clock = MockClock(monday(9, 30))
+        val s =
+            ReminderScheduler(
+                SchedulerConfig(intervalJitterSeconds = 300.0),
+                clock,
+                MockIdle(),
+                MockBusy(),
+                timeZone = zone,
+                random = SplitMix64(42uL),
+            )
+        val planned = s.upcomingReminders(monday(9, 30), monday(12, 30))
+        assertEquals(4, planned.size)
+
+        val fired = ArrayList<Instant>()
+        while (clock.now < monday(12, 30)) {
+            clock.advanceSeconds(1.0)
+            if (s.tick() == SchedulerDecision.REMIND) fired.add(clock.now)
+        }
+        assertEquals(planned, fired)
+    }
 }

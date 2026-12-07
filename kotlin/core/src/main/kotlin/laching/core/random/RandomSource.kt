@@ -7,7 +7,8 @@ public fun interface RandomSource {
     /**
      * A source that draws the numbers this one would draw next, without moving this one on: what Swift gets by copying
      * a struct source, so code can look ahead and leave the source where it was. Returns this source itself unless the
-     * type says otherwise, as a Swift class source shares its state ([SystemRandom] has no sequence to keep).
+     * type says otherwise, as a Swift class source shares its state ([SystemRandom] has no sequence to keep): drawing
+     * from that copy moves this source on, and nothing looks ahead.
      */
     public fun copy(): RandomSource = this
 }
