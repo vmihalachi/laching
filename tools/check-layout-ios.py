@@ -4,7 +4,7 @@ content taller than the screen outside a scroll view, text cut short or pushed o
 be drawn (ScreenshotCapture's checks, `LayoutCheck+iOS.swift`). The iOS twin of check-layout.sh.
 
     python3 laching/tools/check-layout-ios.py [--devices se,promax,...] [--only name,name] [--jobs N]
-        [--text-size SIZE] [--app PATH] [--out DIR] [--keep] [language ...]
+        [--text-size SIZE] [--app PATH] [--out DIR] [--keep] [--force] [language ...]
 
 Defaults: every device below, every language in languages.all, LAYOUT_JOBS (else 4; at least one per device type)
 simulators at a time. Shots and problems go to <mac.dir>/build/layout-check/ios-<device>/<language>. It builds the Debug
@@ -21,8 +21,11 @@ ipad-landscape (the same turned, drawn at the turned screen's size: iPadOS won't
 375 pt third of the screen, compact as in Split View), duo (iPhone Duo, closed: nothing opens it from the command
 line). --text-size sets Dynamic Type on every clone (`xcrun simctl ui <device> content_size`), such as
 accessibility-extra-extra-extra-large, to see what the largest text breaks. A SIMCTL_CHILD_<NAME> variable in the
-environment reaches the app as <NAME>. Leftover clones of a run that was killed are deleted by the next run; the
-templates stay (`xcrun simctl delete <udid>` removes one).
+environment reaches the app as <NAME>. A device and language whose last check passed with the same build, the same
+strings in that language, the same --only and the same settings (the simulator type and runtime, --text-size, the
+SIMCTL_CHILD_ variables) is skipped, with a line saying so (stamps.py, its stamps in <mac.dir>/build/stamps); when every
+one is, no simulator starts. --force checks every one. Leftover clones of a run that was killed are deleted by the
+next run; the templates stay (`xcrun simctl delete <udid>` removes one).
 """
 
 import argparse
@@ -35,6 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import companion  # noqa: E402
 import sim  # noqa: E402
+import stamps  # noqa: E402
 from layoutcheck import log, report  # noqa: E402
 
 TYPE_PREFIX = "com.apple.CoreSimulator.SimDeviceType."
@@ -103,6 +107,7 @@ def main() -> int:
     parser.add_argument("--app", type=Path, help="a Debug Simulator build of the app to run instead of building one")
     parser.add_argument("--out", type=Path, help="default: <mac.dir>/build/layout-check")
     parser.add_argument("--keep", action="store_true", help="leave the clones, booted")
+    parser.add_argument("--force", action="store_true", help="check even what passed last time with the same inputs")
     args = parser.parse_args()
 
     config = companion.load()
@@ -130,14 +135,28 @@ def main() -> int:
     # Devices on the same simulator type share its clones: the iPad's three ways are launches of one app.
     tasks: dict[str, list[tuple[str, str]]] = {}
     runtime_of: dict[str, dict] = {}
+    results: dict[tuple[str, str], list[str]] = {}
+    stamp_of: dict[tuple[str, str], dict[str, str]] = {}
+    children = {name: value for name, value in os.environ.items() if name.startswith("SIMCTL_CHILD_")}
     for device in devices:
         short, runtime_of[short] = pick_type(device, runtimes)
-        tasks.setdefault(short, []).extend((device, language) for language in languages)
+        for language in languages:
+            settings = {"device": device, "type": short, "runtime": runtime_of[short]["identifier"],
+                        "textSize": args.text_size or "", **children}
+            stamp_of[(device, language)] = stamps.stamp(app, language, settings)
+            fresh, why = stamps.check(out_root / f"ios-{device}" / language, config.work_dir, stamp_of[(device, language)],
+                                      f"only={args.only}", language, args.force)
+            if fresh:
+                results[(device, language)] = []
+                log(f"  ios-{device} {stamps.skip_line(language, why)}")
+                continue
+            log(f"  ios-{device} {stamps.render_line(language, why)}")
+            tasks.setdefault(short, []).append((device, language))
+    if not tasks:
+        return report(results, "ios", devices, languages, out_root, started)
     workers = sim.shares(args.jobs, {short: len(runs) for short, runs in tasks.items()})
     groups = [sim.Clones(template(app_name, short, runtime_of[short]), f"{app_name} layout {short}", runs, workers[short])
               for short, runs in tasks.items()]
-
-    results: dict[tuple[str, str], list[str]] = {}
 
     def prepare(simulator: sim.Simulator) -> None:
         simulator.boot_with(sim.ACCESSIBILITY)  # the template has it: one boot
@@ -148,9 +167,12 @@ def main() -> int:
     def work(simulator: sim.Simulator, task: tuple[str, str]) -> None:
         device, language = task
         began = time.monotonic()
+        out = out_root / f"ios-{device}" / language
         try:
-            problems = run_language(simulator, bundle, device, language, args.only, env_name,
-                                    out_root / f"ios-{device}" / language)
+            problems = run_language(simulator, bundle, device, language, args.only, env_name, out)
+            if not problems:  # a check that failed is never skipped
+                stamps.record(out, config.work_dir, stamp_of[task], [str(png) for png in out.glob("*.png")],
+                              f"only={args.only}")
         except Exception as error:  # noqa: BLE001
             problems = [f"the run failed ({error})"]
         results[task] = problems

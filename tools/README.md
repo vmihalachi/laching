@@ -26,6 +26,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`check-layout-ios.py`](#check-layout-iospy-simpy-and-layoutcheckpy) | The iPhone and iPad app's screens in every language, on cloned Simulators. |
 | [`sim.py`](#check-layout-iospy-simpy-and-layoutcheckpy) | Builds the app for the Simulator, boots, clones and launches it. |
 | [`layoutcheck.py`](#check-layout-iospy-simpy-and-layoutcheckpy) | The report both device checkers end with. |
+| [`stamps.py`](#stampspy) | What each shot was rendered from, so the screenshot tools skip the unchanged ones. |
 | [`screens.py`](#screenspy) | The same screens on the Mac, Windows, iOS and Android, from one manifest. |
 | [`install-dev.sh`, `dev-icon.swift`](#install-devsh-and-dev-iconswift) | The Debug build in `~/Applications`, and its DEV-banded icon. |
 | [`conformance.sh`](#conformancesh) | Regenerates the app's vectors from its Swift core. |
@@ -42,6 +43,8 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`landing/`](#landing) | `@laching/landing`, a landing page's plumbing as Vite plugins, on npm. |
 | [`hooks/hook.py`](#hookshookpy) | Agent guardrails. |
 | [`skills/`](#skills) | The generic agent skills an app links next to its own. |
+| [`agents/shared.md`](#staying-on-lachings-tools) | The sections of an app's `AGENTS.md` that don't depend on the app. |
+| [`xcodegen/companion-mac.yml`](#the-mac-project) | The XcodeGen options, settings and templates of a companion's Mac project. |
 | [`ci-macos.py`, `macos-app.yml`, `smoke-release.sh`](#mac-apps) | Reusable Mac CI, and the Release app's launch check. |
 | [`ci-windows-core.py`, `windows-core.yml`](#portable-windows-checks) | Portable Windows CI. |
 | [`core-linux.yml`, `vectors-linux.yml`](#linux-checks) | Reusable Linux CI: the Swift core's checks and its vectors. |
@@ -103,8 +106,8 @@ Loads and validates `companion.json`; `get`, `path`, `root`, `validate`, `env` (
 `pins` (the Laching version everywhere it's pinned), `bump` (every pin to a release), `nuget-listed` (the wait for
 NuGet.org that `bump` and the release run share), `link`/`unlink` (build against a Laching checkout): below,
 [*Moving to a release, or trying one first*](#moving-to-a-release-or-trying-one-first);
-`conform` and `apps` (`conform.py`): below, [*Staying on Laching's tools*](#staying-on-lachings-tools); `checks` (the
-app's own `verify.checks`, for `verify.sh`).
+`conform`, `agents` and `apps` (`conform.py`): below, [*Staying on Laching's tools*](#staying-on-lachings-tools);
+`checks` (the app's own `verify.checks`, for `verify.sh`).
 
 ### Moving to a release, or trying one first
 
@@ -265,6 +268,29 @@ fail when the app drifts from the tools (each rule: `conform.py`'s docstring):
   `../../.agents/skills/<name>` for each skill in it (Claude Code), and `.github/skills` (Copilot) and `.junie/skills`
   (Junie) are links to `../.agents/skills`; a skill only in `.claude/skills` is Claude Code's alone and passes.
 - **`store.microsoft`** is the schema's shape: `shots` and `publisher`, and `storeId` for the submission API.
+- **The shared sections of `AGENTS.md`.** What every app tells its agents the same way (the shared checkout, Laching as
+  a dependency, planned work in issues, sessions) is Laching's, in [`agents/shared.md`](agents/shared.md), `{laching}`
+  read as `laching.path`. An app's `AGENTS.md` holds each section between its markers, and its own text goes after the
+  closing line:
+
+  ```markdown
+  <!-- laching: Sessions -->
+  ## Sessions
+
+  One task per session: ...
+  <!-- /laching -->
+
+  The app's own line about sessions.
+  ```
+
+  `companion.py agents` writes them: a section between its markers is written over, a `## <heading>` of the same name
+  without markers becomes the section (the app's old text stays below it, to prune), a missing one goes at the end and
+  one Laching no longer ships goes; it writes nothing while a marker is never closed. `conform` fails on a section
+  missing, worded otherwise, left unclosed or retired, so a change to `agents/shared.md` reaches an app with its bump,
+  where `conform` asks for `agents`. An app without an `AGENTS.md` has none to check.
+- **The Mac project.** An XcodeGen spec (`mac.projectSpec`) that links `LachingCompanion` includes Laching's template,
+  `xcodegen/companion-mac.yml`, with `relativePaths: false`, and builds its app on `templates: [LachingCompanionApp]`
+  ([*The Mac project*](#the-mac-project)).
 
 `companion.py apps` (or `bump-apps.sh --report`), in the Laching checkout, lists the apps next to it:
 the release each pins, how far behind the newest, the checkout it is linked to (`linked to <checkout> (companion.py
@@ -442,7 +468,9 @@ fontTools).
 Window captures in light and dark (failing on the problems `ScreenshotCapture` reports: content taller than its window,
 a shot not drawn or written; `--only` runs hidden, so the Mac stays usable, with `--front` for key windows; `--skin id`
 wears that skin, owning in the sample store what unlocks it; `--themes dark` shoots one appearance; each window opens
-once and is shot as soon as it has drawn, in light and then in dark).
+once and is shot as soon as it has drawn, in light and then in dark). A language whose last run into the same folder
+had no problems and whose inputs haven't changed since (the built app, its strings, `--only`, `--themes`, `--skin`,
+hidden or front) is skipped after the build, with a line saying so (`stamps.py`); `--force` renders it anyway.
 
 ## `store-screenshots.py`
 
@@ -458,6 +486,8 @@ once and is shot as soon as it has drawn, in light and then in dark).
   `store.microsoft.captioned` laid out as the Mac's with its caption beside the window; refuses a capture larger than
   the canvas or one flat color, as before the window drew).
 
+`--force` captures every Mac language again, even the ones `screenshots.sh` would skip as unchanged.
+
 `screenshots.store.style` `zine` offsets the headline in the accent and frames the window in ink, `cjkFonts` sets a
 language in its own face, with Japanese and Chinese broken between characters, and a caption's `ios`, `windows` or
 `android` object replaces its fields on that platform's canvases (needs Pillow).
@@ -465,7 +495,8 @@ language in its own face, with Japanese and Chinese broken between characters, a
 ## `check-layout.sh`
 
 `screenshots.sh` in every language (or the ones named), side by side and hidden, naming the languages whose windows
-don't fit.
+don't fit. One build serves every language; a language whose last check passed with the same inputs is skipped, and the
+report says which (`--force` checks every one).
 
 ## `check-layout-android.py` and `avd.py`
 
@@ -482,7 +513,9 @@ launch per distinct shot env in screenshot mode with Laching's intent extras (`L
 `LACHING_SCREENS`, `LACHING_LANG`, `LACHING_REGION`), naming the AVD and language of each screen that doesn't fit;
 `--jobs` emulators at a time (`LAYOUT_JOBS`), `--font-scale 2.0` for the largest text, `--posture closed|half-open|open`
 to fold a foldable AVD and `--orientation portrait|landscape` to turn the screen (else the platform's `posture` and
-`orientation`).
+`orientation`). An AVD and language whose last check passed with the same APK and settings is skipped, and an AVD with
+nothing left to check doesn't boot; the APK holds every language's strings, so a changed string checks them all
+(`--force`, or `--cold`, checks every one).
 
 ## `check-layout-ios.py`, `sim.py` and `layoutcheck.py`
 
@@ -490,13 +523,34 @@ The iPhone and iPad app's screens in light and dark (`ScreenshotCapture` on iOS)
 on iPhone SE, the largest iPhone, iPad Pro 13" upright, turned and in a Split View third, and the iPhone Duo closed: one
 launch per language on cloned Simulators side by side (`--jobs`, `LAYOUT_JOBS`; each clone boots once, its template
 made with accessibility on), naming the device and language of each screen that doesn't fit (content taller than the
-screen, text cut short or pushed off it). `--text-size` for Dynamic Type.
+screen, text cut short or pushed off it). `--text-size` for Dynamic Type. A device and language whose last check passed
+with the same build, strings in that language and settings is skipped, and no simulator starts when every one is
+(`--force` checks every one).
 
 `sim.py` (shared with `screens.py`) builds the app for the Simulator into one `build/ios-simulator.noindex` both tools
 use, boots it (a second time only when its defaults weren't already written), clones it (`on_clones`; a killed run's
 clones go at the next run) and launches it with `-AppleLanguages (<lang>)` and `-AppleLocale <region>` (en_US,
 pt_BR…), logging each command with the seconds it took, as `avd.py` does; `layoutcheck.py` is the report both device
 checkers end with.
+
+## `stamps.py`
+
+What each shot was rendered from, so `screenshots.sh` (and through it `check-layout.sh` and `store-screenshots.py`'s
+Mac captures), `check-layout-ios.py` and `check-layout-android.py` skip the shots whose inputs haven't changed. A
+stamp has three parts: the built app without its strings (every file of the `.app` but its `.lproj` folders and code
+signatures, an executable up to its signature, since ad-hoc signing rewrites it when a string changes), the language's
+strings (its `.lproj` folders and the ones it falls back to: its base language's, `Base`'s and the development
+region's) and the run's settings. An APK keeps every language's strings in `resources.arsc`, so its stamp is the whole
+APK, its signature left out. A run is skipped when the last run into the same folder with the same selection (`--only`,
+`--themes`) wrote shots that are all still there, unedited, with the same stamp; only a run without problems is
+recorded. The stamps live in `<mac.dir>/build/stamps/`, one file per output folder, never beside the shots.
+
+An app's own capture script can use it too:
+
+```sh
+python3 laching/tools/stamps.py check OUT APP LANGUAGE [--select KEY] [--setting NAME=VALUE]... [--force]   # 0: skip
+python3 laching/tools/stamps.py record OUT APP LANGUAGE [--select KEY] [--setting NAME=VALUE]... SHOT...   # after a clean run
+```
 
 ## `screens.py`
 
@@ -514,7 +568,18 @@ simulators and emulators at once in all, shared among the platforms in proportio
 that never came up, or a platform whose capture stopped, is a problem for each of its languages); `compare`
 makes one sheet per screen, language and theme (desktops on top, devices below, one height per row) and an
 `index.html` to flip through them; `diff --against NAME` and `accept NAME` keep a perceptual hash per image, so a
-review looks only at what changed. Needs Pillow (re-runs under `/usr/bin/python3` when this Python lacks it).
+review looks only at what changed. Needs Python 3.11 or later with Pillow 13 or later (older Pillows have heap
+overflows, and macOS's `/usr/bin/python3` is 3.9, which no fixed Pillow supports), so run it with a venv's python,
+which works under `-I` too:
+
+```sh
+/opt/homebrew/bin/python3.14 -m venv ~/.venvs/screens && ~/.venvs/screens/bin/python -m pip install 'Pillow>=13'
+~/.venvs/screens/bin/python laching/tools/screens.py capture
+```
+
+Without them it stops with one line naming the command to run (that venv for an older Python, or for one run with
+`-I` or `-s`, where pip `--user`'s Pillow never loads; this Python's own pip otherwise). It never runs another Python
+instead.
 
 ## `install-dev.sh` and `dev-icon.swift`
 
@@ -824,6 +889,76 @@ language is translated);
 links Claude Code, Copilot and Junie find the skills through: [`docs/getting-started.md`](../docs/getting-started.md),
 step 5.
 
+## The Mac project
+
+A companion app's Mac project is generated by XcodeGen from its spec (`mac.projectSpec`), and the part every companion
+writes the same way is Laching's, [`xcodegen/companion-mac.yml`](xcodegen/companion-mac.yml): the project's options
+and build settings (Swift 6, macOS 14, ad-hoc signing outside Release, String Catalogs), and three templates. The
+app's target on `LachingCompanionApp` gets its folder (named like the target) with the fonts as a folder reference,
+Laching's products, the Info.plist keys every companion sets, the sandbox and nothing else, the App Store icon and
+signing in Release and a separate Dev app in Debug; its tests on `LachingCompanionTests` are hosted by the app
+(`templateAttributes: app`); its scheme on `LachingCompanion` builds both, installs the Dev copy after a Debug build and
+tests in English. The spec keeps what is the app's own: its name and bundle ID prefix, the packages (Laching at the
+release `bump` moves, the core), more sources and dependencies, Info.plist keys, bundle IDs, display names and team, and
+its StoreKit file:
+
+```yaml
+name: Example
+include:
+  - path: ../laching/tools/xcodegen/companion-mac.yml   # from mac.dir to laching.path
+    relativePaths: false                                # the template's paths are the app's
+options:
+  bundleIdPrefix: com.example
+packages:
+  ExampleCore:
+    path: ExampleCore
+  Laching:
+    url: https://github.com/vmihalachi/laching
+    exactVersion: X.Y.Z
+targets:
+  Example:
+    templates: [LachingCompanionApp]
+    dependencies:
+      - package: ExampleCore
+    info:
+      properties:
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        CFBundleLocalizations: [en, it]
+        LSApplicationCategoryType: public.app-category.lifestyle
+        NSHumanReadableCopyright: "© 2026 Example"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.app
+        APP_DISPLAY_NAME: Example
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.example.app.dev
+          APP_DISPLAY_NAME: Example Dev
+        Release:
+          DEVELOPMENT_TEAM: ABCDE12345
+  ExampleTests:
+    templates: [LachingCompanionTests]
+    templateAttributes:
+      app: Example
+schemes:
+  Example:
+    templates: [LachingCompanion]
+    templateAttributes:
+      app: Example
+      tests: ExampleTests
+    run:
+      storeKitConfiguration: StoreKit/Products.storekit
+```
+
+A target's own keys merge over a template's: its lists after the template's (the core after Laching's products), its
+mappings key by key. With `relativePaths: false` the template's paths (`Example/Info.plist`, the scheme's
+`scripts/install-dev.sh`) are the app's, not the template's folder's; without it XcodeGen looks for them in the
+submodule. `conform` fails on a spec that links `LachingCompanion` without the include, includes it with paths relative
+to it or builds no target on `LachingCompanionApp`; a spec that links only `LachingCompanionUI` (an iOS target's
+screenshot run) and a target of the app's own that is no companion (an iOS app, a widget) are written as before. A change to the template reaches an app with its bump; `xcodegen dump --type parsed-json`
+shows what a spec resolves to.
+
 ## Mac apps
 
 Reusable Mac CI (`ci-macos.py`, `../.github/workflows/macos-app.yml`): project generation, formatting, release pins,
@@ -1077,7 +1212,8 @@ workflows run it in CI.
 Installs a built `.msix` the way a customer gets it and checks it opens its window within `-Seconds` and is still up
 `-Hold` seconds later (`-Keep` leaves it for the hand checks, `-SideBySide` next to a Store copy); `-Screenshots
 <folder> [-Language] [-ScreenshotNames]` runs the screenshot run in the installed package instead (a Release publish
-with `-p:ScreenshotMode=true`); `-CheckOnly` only checks the package is native (its executable, no
+with `-p:ScreenshotMode=true`; a run that stopped early is launched once more and only that one counts, what the first
+left kept as `first-attempt.txt` next to the shots); `-CheckOnly` only checks the package is native (its executable, no
 `runtimeconfig.json`, no .NET runtime beside it) and, with `-MaxMB` (`windows.release.maxMB`, which `store-release.ps1`
 and `vm.sh smoke` pass), no bigger than that, so a package that grew fails before an app moves to it.
 
@@ -1201,9 +1337,9 @@ jobs:
 **What `languages` costs:** most of a `windows-app.yml` run is its screenshots. The default is `en` alone, one pass over
 every window, and each language a caller names is one more full pass (`contrast` adds a pass in the contrast theme): in
 one app's run three languages were 132 shots and about 14 of the run's 24 minutes, so about 44 shots and 5 minutes a
-language there. With `screenshot-run: release` a language whose pass stopped early costs one more launch of the app
-([`screenshots.ps1`](#windowsscreenshotsps1) tries it a second time, and the language fails only when that one fails
-too); the `package` run fails at the first.
+language there. A language whose pass stopped early costs one more launch of the app, with either `screenshot-run`
+([`screenshots.ps1`](#windowsscreenshotsps1) for `release`, [`smoke-package.ps1`](#windowssmoke-packageps1) for
+`package`, try it a second time, and the language fails only when that one fails too).
 
 `tests/fixture-app/.github/workflows` has both in full. An app whose package needs another submodule (recorded voices)
 passes `submodules: true`; the self-hosted runner's labels are `runner`. That runner keeps its own .NET SDK and Python

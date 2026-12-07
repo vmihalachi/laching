@@ -5,7 +5,7 @@ taller than the screen outside a scroll view, text cut short or pushed off the s
 
     python3 laching/tools/check-layout-android.py [--devices AVD,AVD] [--only shot,shot] [--jobs N]
         [--font-scale 2.0] [--orientation portrait|landscape] [--posture closed|half-open|open] [--mode MODE]
-        [--apk PATH] [--cold] [--out DIR] [language ...]
+        [--apk PATH] [--cold] [--out DIR] [--force] [language ...]
 
 Defaults: the AVDs of the `screens.platforms` entries captured on android (their `avd`), every language in
 languages.all, LAYOUT_JOBS (else 2) emulators at a time. Shots and problems go to <work dir>/layout-check/
@@ -20,6 +20,11 @@ largest a user can pick) to see what the largest text breaks. --posture folds a 
 and --orientation turns the screen, auto-rotate off; without them each AVD takes its platform's `posture` and
 `orientation` when it sets them, else stays as it boots. A run in another posture or orientation writes over the
 same folder. The emulators are killed at the end.
+
+An AVD and language whose last check passed with the same APK and the same settings (the shots and their env, --mode,
+--font-scale, the posture and orientation) is skipped, with a line saying so (stamps.py, its stamps in <work
+dir>/stamps); an AVD with every language skipped doesn't boot. An APK keeps every language's strings in one file, so a
+changed string checks every language again. --force checks every one, and so does --cold, which boots to check.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ import avd  # noqa: E402
 import companion  # noqa: E402
 import screens  # noqa: E402
 import sim  # noqa: E402
+import stamps  # noqa: E402
 from layoutcheck import log, report  # noqa: E402
 
 
@@ -110,6 +116,7 @@ def main() -> int:
     parser.add_argument("--apk", type=Path, help="a Debug APK to run instead of building one")
     parser.add_argument("--cold", action="store_true", help="cold-boot each AVD and save its snapshot anew")
     parser.add_argument("--out", type=Path, help="default: <work dir>/layout-check")
+    parser.add_argument("--force", action="store_true", help="check even what passed last time with the same inputs")
     args = parser.parse_args()
 
     config = companion.load()
@@ -127,6 +134,22 @@ def main() -> int:
     turned = {device: turns(config, device, args.posture, args.orientation) for device in devices}
 
     results: dict[tuple[str, str], list[str]] = {}
+    stamp_of: dict[tuple[str, str], dict[str, str]] = {}
+    pending: dict[str, list[str]] = {}
+    select = f"only={','.join(only)}"
+    for device in devices:
+        settings = {"device": device, "mode": args.mode, "fontScale": str(args.font_scale or ""),
+                    "turned": repr(turned[device]), "plan": repr(plan[device])}
+        for language in languages:
+            stamp_of[(device, language)] = stamps.stamp(apk, language, settings)
+            fresh, why = stamps.check(out_root / f"android-{device}" / language, config.work_dir,
+                                      stamp_of[(device, language)], select, language, args.force or args.cold)
+            if fresh:
+                results[(device, language)] = []
+                log(f"  android-{device} {stamps.skip_line(language, why)}")
+            else:
+                log(f"  android-{device} {stamps.render_line(language, why)}")
+                pending.setdefault(device, []).append(language)
     slots = threading.Semaphore(max(1, args.jobs))
 
     def worker(index: int, device: str) -> None:
@@ -150,13 +173,13 @@ def main() -> int:
                     emulator.orientation(orientation == "landscape")
             except screens.STOPPED as error:
                 log(f"check-layout-android: {device} didn't start ({error})")
-                for language in languages:
+                for language in pending[device]:
                     results[(device, language)] = [f"the emulator didn't start ({error})"]
                 if "emulator" in locals():
                     emulator.kill()
                 return
             try:
-                for language in languages:
+                for language in pending[device]:
                     began = time.monotonic()
                     out = folder / language
                     problems: list[str] = []
@@ -167,6 +190,9 @@ def main() -> int:
                         except screens.STOPPED as error:
                             problems.append(f"the run failed ({error})")
                     problems += problems_in(out, [shot for _, shots, _ in plan[device] for shot in shots])
+                    if not problems:  # a check that failed is never skipped
+                        stamps.record(out, config.work_dir, stamp_of[(device, language)],
+                                      [str(png) for png in out.glob("*.png")], select)
                     results[(device, language)] = problems
                     log(f"  android-{device} {language}: {len(problems)} problem(s), {time.monotonic() - began:.0f} s")
             finally:
@@ -176,9 +202,11 @@ def main() -> int:
                     emulator.orientation(None)
                 emulator.kill()
 
-    threads = [threading.Thread(target=worker, args=(index, device), daemon=True) for index, device in enumerate(devices)]
-    runs = sum(len(plan[device]) for device in devices) * len(languages)
-    log(f"Running {runs} launch(es) on {len(devices)} emulator(s): {', '.join(devices)} × {' '.join(languages)}")
+    threads = [threading.Thread(target=worker, args=(index, device), daemon=True)
+               for index, device in enumerate(devices) if device in pending]
+    runs = sum(len(plan[device]) * len(pending[device]) for device in pending)
+    if runs:
+        log(f"Running {runs} launch(es) on {len(pending)} emulator(s): {', '.join(pending)} × {' '.join(languages)}")
     for thread in threads:
         thread.start()
     for thread in threads:

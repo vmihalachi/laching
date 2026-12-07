@@ -6,8 +6,9 @@ name: Tools
 # tag, and tags nothing unless the tools pass: the apps run them from the submodule. Called, only the tools job runs:
 # release.yml's own landing job tests and packs @laching/landing. PhraseTiming.swift is in the paths because the landing
 # package's voice test reads the apps' beat from it: a pull request that changes the beat runs that test. The other
-# files outside tools/ are what the tools tests run or read (tools/tests/covering.py maps each to its tests): every
-# workflow, which test_windows reads, and the version and project files test_release copies.
+# files outside tools/ are what the tools tests run or read (tools/tests/covering.py maps each to its tests), among
+# them every workflow, which test_windows reads, and the version files and every project under dotnet/ and web/src/,
+# which test_release copies.
 on:
   push:
     branches:
@@ -98,9 +99,9 @@ jobs:
           exit 1
 
       # For store-screenshots.py's tests and the other image ones, which would skip. The runner's python3 is the
-      # system's (PEP 668), so into the user's site-packages.
+      # system's (PEP 668), so into the user's site-packages. 13 is the oldest screens.py runs with (its PILLOW_MINIMUM).
       - name: Pillow
-        run: python3 -m pip install --user --break-system-packages "Pillow>=11.3"
+        run: python3 -m pip install --user --break-system-packages "Pillow>=13"
 
       - name: Test the tools (tools/tests/run.py)
         run: python3 tools/tests/run.py

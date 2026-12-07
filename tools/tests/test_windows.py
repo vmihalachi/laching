@@ -3,8 +3,9 @@
 builds), assets.py's images from the fixture app's icon, smoke-package.ps1's package check and the PowerShell scripts
 parsing (where PowerShell is installed), companion.targets as MSBuild XML, dotnet-sdk.ps1's answer and the workflows
 that run it, check-sdk.py's answer on a self-hosted runner and the workflows asking it first, the app workflows
-running dotnet in windows.dir, a Windows step with several dotnet commands running under bash (#332), and
-screenshots.ps1's second attempt of a pass that stopped early, read as text."""
+running dotnet in windows.dir, a Windows step with several dotnet commands running under bash (#332),
+screenshots.ps1's second attempt of a pass that stopped early, read as text, and smoke-package.ps1's of a screenshot run
+that stopped early, run with what it asks of Windows faked (#255)."""
 
 from __future__ import annotations
 
@@ -1142,6 +1143,119 @@ class PowerShellTests(unittest.TestCase):
                                    "-Screenshots", str(Path(os.environ["LOCALAPPDATA"]) / "shots"))
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("outside AppData", done.stdout + done.stderr)
+
+    # smoke-package.ps1 with what it asks of Windows faked, as functions of the script that calls it (a script sees its
+    # caller's functions, and a function comes before a cmdlet): an install that only records itself, a launch of the
+    # screenshot run that draws `shots` PNGs (a<launch>-<n>.png) into the folder it is given and leaves with `code`, as
+    # the plan's next "code:shots[:problem]" says, and a crash in the Application log for each launch that left with a
+    # code, which Get-WinEvent hands out from the StartTime it is asked for. Each launch is a line of launches.txt.
+    SMOKE_SCREENSHOTS = r"""param([string] $Plan, [string] $Package, [string] $Shots, [string] $Log)
+$global:fake = @{ Plan = @($Plan -split ','); Launch = 0; Registered = $false; Running = $null; Crashes = @() }
+function Get-AppxPackage([string] $Name) {
+    if ($global:fake.Registered) {
+        [pscustomobject]@{ Name = $Name; InstallLocation = (Join-Path $Log 'install'); PackageFamilyName = "$($Name)_fake"; IsDevelopmentMode = $true }
+    }
+}
+function Add-AppxPackage([switch] $Register, [string] $Path) { $global:fake.Registered = $true }
+function Remove-AppxPackage { param([Parameter(ValueFromPipeline)] $Package) process { $global:fake.Registered = $false } }
+function Invoke-CommandInDesktopPackage {
+    param([string] $PackageFamilyName, [string] $AppId, [string] $Command, [Alias('Args')][string] $Arguments)
+    $global:fake.Launch++
+    $code, $count, $problem = $global:fake.Plan[$global:fake.Launch - 1] -split ':'
+    $dir = [regex]::Match($Arguments, 'LACHING_SCREENSHOT_DIR="([^"]+)"').Groups[1].Value
+    Add-Content (Join-Path $Log 'launches.txt') $Arguments
+    foreach ($n in 1..[int]$count) { if ([int]$count) { Set-Content (Join-Path $dir "a$($global:fake.Launch)-$n.png") 'png' } }
+    if ($problem) { Set-Content (Join-Path $dir 'problems.txt') "a$($global:fake.Launch)-1.png: $problem" }
+    if ([int]$code) { $global:fake.Crashes += @{ Time = Get-Date; Launch = $global:fake.Launch } }
+    $running = [pscustomobject]@{ Path = $Command; ExitCode = [int]$code; Handle = 1 }
+    $running | Add-Member ScriptMethod WaitForExit { param($milliseconds) $true }
+    $running | Add-Member ScriptMethod Kill { }
+    $global:fake.Running = $running
+}
+function Get-Process { param([Parameter(Position = 0)] $Name) $global:fake.Running }
+function Stop-Process { param([Parameter(ValueFromPipeline)] $InputObject, [switch] $Force) process { } }
+function Get-WinEvent {
+    param([hashtable] $FilterHashtable)
+    $global:fake.Crashes | Where-Object { $_.Time -ge $FilterHashtable.StartTime } |
+        ForEach-Object { [pscustomobject]@{ Message = "Faulting application name: Fixture.exe (launch $($_.Launch))" } }
+}
+& (Join-Path $PSScriptRoot 'smoke-package.ps1') -Package $Package -Screenshots $Shots -Language fr
+"""
+
+    @unittest.skipUnless(PWSH, "the fake launch is a PowerShell 7 script")
+    def test_smoke_package_launches_a_screenshot_run_that_stopped_early_once_more(self):
+        # #255: the package's screenshot run (windows-app.yml's screenshot-run: package) gets the second attempt
+        # screenshots.ps1 gives a pass that stopped early, and only that one counts.
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            package = self.package(folder, "Fixture.exe")
+            shutil.copy(WINDOWS / "smoke-package.ps1", folder / "smoke-package.ps1")
+            (folder / "run.ps1").write_text(self.SMOKE_SCREENSHOTS, "utf8")
+            shots, launches, summary = folder / "shots", folder / "launches.txt", folder / "summary.md"
+            kept = shots / "first-attempt.txt"
+
+            def run(plan: str) -> subprocess.CompletedProcess:
+                launches.unlink(missing_ok=True)
+                summary.write_text("")
+                return self.powershell("-File", str(folder / "run.ps1"), "-Plan", plan, "-Package", str(package),
+                                       "-Shots", str(shots), "-Log", str(folder),
+                                       env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)})
+
+            def drawn() -> list[str]:
+                return sorted(path.name for path in shots.glob("*.png"))
+
+            def launched() -> int:
+                return len(launches.read_text().splitlines()) if launches.exists() else 0
+
+            # The app left partway (and Windows logged it): one more launch into the emptied folder, which passes; the
+            # first one's crash doesn't fail the second, and what it left is kept and said.
+            done = run("1:3,0:5")
+            self.assertEqual(done.returncode, 0, self.said(done))
+            self.assertEqual(launched(), 2)
+            self.assertEqual(drawn(), [f"a2-{n}.png" for n in range(1, 6)], "the second attempt's shots alone")
+            said = self.said(done)
+            self.assertIn("The app stopped before the end of the screenshot run (exit code 1) after 3 shots (fr): "
+                          "launching the app once more.", said)
+            self.assertIn("The screenshot run rendered 5 shots (fr).", said)
+            note = ("The screenshot run needed a second attempt (fr). The app stopped before the end of the screenshot "
+                    "run (exit code 1) after 3 shots.")
+            self.assertIn(f"{note} What the first attempt left: {kept}", said)
+            self.assertEqual(summary.read_text(), f"{note}\n\n")
+            first = kept.read_text("utf-8-sig")
+            self.assertIn("The app stopped before the end of the screenshot run (exit code 1) after 3 shots.", first)
+            self.assertIn("Its shots, in the order drawn: a1-1.png, a1-2.png, a1-3.png", first)
+            self.assertIn("Windows logged a crash:\n  Faulting application name: Fixture.exe (launch 1)", first)
+            self.assertNotIn("launch 2", first)
+
+            # Nothing drawn is stopping early too, and the second attempt's problems fail the run as before.
+            done = run("0:0,0:2:clipped")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertEqual(launched(), 2)
+            self.assertIn("The screenshot run rendered nothing (exit code 0) (fr): launching the app once more.",
+                          self.said(done))
+            self.assertIn("Problems (fr): a2-1.png: clipped", self.said(done))
+            self.assertIn("Its shots, in the order drawn: none", kept.read_text("utf-8-sig"))
+
+            # Stopping early twice fails, and says the second attempt stopped too; never a third launch.
+            done = run("1:3,1:2,0:5")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertEqual(launched(), 2)
+            self.assertIn("The app stopped before the end of the screenshot run (exit code 1) after 2 shots, in the "
+                          "second attempt too.", self.said(done))
+            self.assertIn("Windows logged a crash: Faulting application name: Fixture.exe (launch 2)", self.said(done))
+
+            # A run that reached its end isn't launched again, even with problems, and an earlier run's
+            # first-attempt.txt goes.
+            done = run("0:5")
+            self.assertEqual(done.returncode, 0, self.said(done))
+            self.assertEqual(launched(), 1)
+            self.assertFalse(kept.exists())
+            self.assertEqual(summary.read_text(), "")
+            done = run("0:5:clipped,0:5")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertEqual(launched(), 1)
+            self.assertIn("Problems (fr): a1-1.png: clipped", self.said(done))
+            self.assertNotIn("once more", self.said(done))
 
     def release_app(self, root: Path, version: str = "1.0.3.0") -> None:
         """The fixture app as a repository with an origin, its WinUI project's manifest at `version`."""
