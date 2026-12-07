@@ -23,6 +23,10 @@ import kotlin.coroutines.resume
  * problems in `problems.txt` (content taller than the viewport outside a scroll container, found here in the view
  * tree; text with `hasVisualOverflow`, which the app's Compose text reports through [report]), writes `done` and
  * finishes the activity. Laching's `screens.py` launches the app with the extras and pulls the folder.
+ *
+ * A sheet or dialog over the activity is in the shot from Android 14 only. Android 10 to 13 leave it out and say so
+ * in `problems.txt`; Android 8 and 9 leave it out and say nothing, so there an empty `problems.txt` never shows that
+ * a shot with one is whole.
  */
 public class ScreenshotRun(
     private val activity: Activity,
@@ -133,7 +137,9 @@ public class ScreenshotRun(
     /**
      * The app's other windows drawn over the activity's, where the screen shows them: a Compose `ModalBottomSheet`
      * or `Dialog` is a window of its own, which the copy of the activity's window leaves out. A window is copied
-     * through [PixelCopy.Request] from Android 14; before it, a shot with a window over the activity is reported.
+     * through [PixelCopy.Request] from Android 14. On Android 10 to 13 it is left out and the shot is reported. Before
+     * Android 10 the app's windows cannot be listed ([WindowInspector] is API 29), so it is left out with no line in
+     * `problems.txt`.
      */
     private suspend fun overlayWindows(
         bitmap: Bitmap,
