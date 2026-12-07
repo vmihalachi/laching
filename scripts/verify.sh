@@ -24,7 +24,8 @@
 #   .githooks/**,
 #   {dotnet,web}/README.md and
 #   Directory.Build.targets
-#   tools/landing/**                    @laching/landing: types, lint, format, tests (Node 24)
+#   tools/landing/**, the Swift         @laching/landing: types, lint, format, tests (Node 24)
+#   PhraseTiming.swift its test reads
 #   web/**                              dotnet format (web's solution), its tests (the Jobs tests only with PostgreSQL:
 #                                       LACHING_WEB_TEST_POSTGRES, or localhost:5432), the Tailwind sample
 #   version sources, site/**, README.md  every version string agrees, LachingVersion at or below it (always)
@@ -39,7 +40,7 @@ while [ $# -gt 0 ]; do
     --all) all=1 ;;
     --staged) mode=staged ;;
     --version) [ $# -ge 2 ] || { echo "--version needs X.Y.Z (see --help)" >&2; exit 2; }; version="$2"; shift ;;
-    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -61,6 +62,9 @@ tools='^tools/|^Tests/Fixtures/|^scripts/(release|verify|fixture-art)\.sh$|^\.gi
 tools+='|^\.github/hooks/laching\.json$|^\.githooks/'
 tools+='|^\.github/workflows/(tools|windows-(app|release|core))\.yml$'
 tools+='|^(dotnet|web)/(README\.md|Directory\.Build\.targets)$'
+# PhraseTiming.swift is what the kit's voice test reads the apps' beat from (test_covering checks the files its tests
+# read are all here, and in tools.yml's paths).
+landing='^tools/landing/|^Sources/LachingCompanion/Phrases/PhraseTiming\.swift$'
 web='^web/'
 tailwind='^web/(src/Laching\.Web\.Tailwind/|tests/Laching\.Web\.Tailwind\.Sample/|scripts/tailwind-sample\.sh$)'
 
@@ -198,7 +202,7 @@ if touched "$tools"; then
     check "fixture art current" scripts/fixture-art.sh --check
   else skip "tools tests: needs python3"; fi
 fi
-if touched '^tools/landing/'; then
+if touched "$landing"; then
   if has npm; then check "@laching/landing (types, lint, tests)" landing_check
   else skip "@laching/landing: needs Node 24 and npm"; fi
 fi
