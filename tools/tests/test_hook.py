@@ -1447,6 +1447,24 @@ class ForegroundWaits(HookTestCase):
             "sleep 5m",
             "sleep 1m 30s",
             "sleep 0.5h",
+            # Its numbers are read as strtod reads them, as BSD and GNU sleep do: an exponent, hexadecimal.
+            "sleep 1e3",
+            "sleep 6E2",
+            "sleep 6e2s",
+            "sleep 1e1m",
+            "sleep .5e2",
+            "sleep 0x258",
+            "sleep 0X1.2Cp9",
+            "sleep +600",  # strtod takes a sign
+            "sleep -- 600",
+            "sleep 700 -100",  # macOS sleep adds a negative interval: 600 seconds
+            "sleep 0x1p99999",  # too big for a float: forever, not a crash that lets every command through
+            "sleep 0x" + "f" * 300,
+            # A sleep whose total is negative waits 0 seconds, not less: it takes nothing off another sleep's wait.
+            "sleep 600; sleep 0 -600",
+            "sleep 600; sleep 600 -0x1p99999",
+            "sleep 600 && sleep 1 -1000",
+            "sleep 0 -600; sleep 600",
             "sleep infinity",
             "/bin/sleep 45",
             "time sleep 60",
@@ -1475,6 +1493,9 @@ class ForegroundWaits(HookTestCase):
             "for i in `seq 10`; do if curl -sf localhost; then break; fi; sleep 5; done",
             "for attempt in 1 2 3; do curl -sf localhost && break; sleep 20; done",
             "for ((i = 0; i < 40; i++)); do curl -sf localhost && exit 0; sleep 3; done",
+            # A negative sleep in a round takes nothing off the round's real sleep.
+            "for i in $(seq 60); do curl -sf x && break; sleep 60; sleep 1 -61; done",
+            "for i in 1 2 3 4 5 6 7 8 9 10; do curl -sf x && break; sleep 60; sleep 0 -60; done",
         )
 
     def test_a_pause_between_two_steps_passes(self):
@@ -1488,6 +1509,15 @@ class ForegroundWaits(HookTestCase):
             "npm start & sleep 5; curl -s localhost:3000",
             "./server & sleep 45; curl -s localhost:3000",  # not only a sleep: the command does its own work after it
             "sleep $DELAY",  # no number to judge
+            "sleep 2e1",  # 20 seconds
+            "sleep 0x1d",  # strtod reads the `d` as a hex digit: 29 seconds, not a day
+            "sleep +20",
+            "sleep 700 -690",  # 10 seconds, added up as macOS sleep does
+            "sleep -600",  # an option to sleep, which it refuses: no wait
+            "sleep -1 700",
+            "sleep 600 -0x1p99999",  # minus forever: macOS sleep exits at once
+            "sleep \u0663\u0660\u0660",  # Arabic-Indic digits are no number to strtod
+            "sleep 0x1p\u0663",
             # Bounded loops and loops over lines are not polls.
             "for attempt in 1 2 3; do curl -sf localhost && break; sleep 5; done",  # 15 seconds at most
             "for i in {1..3}; do curl -sf localhost && break; sleep 2; done",
@@ -1504,6 +1534,16 @@ class ForegroundWaits(HookTestCase):
             "man sleep",
             "which sleep",
         )
+
+    def test_a_number_no_float_holds_never_fails_the_hook_open(self):
+        # A crash in the wait guard would exit 0 "failed open" and skip every guard after it for that command.
+        for command, refused in (("sleep 0x1p99999", True), ("sleep 0x" + "f" * 300, True),
+                                 ("sleep 0x1p\u0663", False), ("sleep \u0663\u0660\u0660", False),
+                                 ("sleep 1e99999", True), ("sleep -0x1p99999", False)):
+            event = {"session_id": "t", "tool_name": "Bash", "tool_input": {"command": command}}
+            done = self.run_hook("pre", event)
+            self.assertNotIn("failed open", done.stdout, command)
+            self.assertEqual(done.returncode, 2 if refused else 0, command)
 
     def test_a_sleep_the_command_only_names_is_no_wait(self):
         self.assert_passes(
