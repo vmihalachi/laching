@@ -11,6 +11,7 @@ import {
   moreFromList,
   renderTemplate,
   scriptJson,
+  themeScript,
 } from "./html.js";
 import {
   alternates,
@@ -37,6 +38,7 @@ export {
   moreFromList,
   renderTemplate,
   scriptJson,
+  themeScript,
   type MoreFromApp,
 } from "./html.js";
 export {
@@ -141,13 +143,20 @@ export interface CompanionLandingOptions<L extends Language = Language> {
   headers?: [path: string, headers: string[]][];
   /** The app's own plugins (`createVoices(…).plugin()`), between the hosting and social-asset ones. */
   extraPlugins?: Plugin[];
+  /**
+   * `themeScript` at the end of every page's head (the home pages, `404.html`, the legal and other hand-written
+   * pages), after its `theme-color` metas; the CSP hashes it with the other inline scripts. `false` leaves it out, for a
+   * page with no theme toggle or its own script.
+   */
+  themeScript?: boolean;
 }
 
 /**
  * A desk companion's landing page as Vite plugins and build inputs: every home page rendered from one template per
  * language (`{{key}}` from the locale files and generated values), the hand-written legal and other pages given
- * canonical and hreflang links among the languages each exists in, `sitemap.xml`, the Cloudflare `_headers` with a CSP that hashes the inline scripts, and the social
- * cards and icons rendered from SVG. The app keeps its data, its page and its brand; spread the result into
+ * canonical and hreflang links among the languages each exists in, every page given the pre-paint `themeScript`,
+ * `sitemap.xml`, the Cloudflare `_headers` with a CSP that hashes the inline scripts, and the social cards and icons
+ * rendered from SVG. The app keeps its data, its page and its brand; spread the result into
  * `defineConfig`.
  */
 export function companionLanding<L extends Language>(
@@ -273,6 +282,18 @@ export function companionLanding<L extends Language>(
       nameAliases: options.nameAliases,
     };
 
+    // Injected rather than a placeholder, so the hand-written pages (which get none) carry it too.
+    const themeTags =
+      options.themeScript === false
+        ? []
+        : [
+            {
+              tag: "script",
+              children: themeScript.slice("<script>".length, -"</script>".length),
+              injectTo: "head" as const,
+            },
+          ];
+
     return {
       name: "laching-landing-html",
       // What `laching-landing check` reads from the landing's Vite config.
@@ -300,7 +321,10 @@ export function companionLanding<L extends Language>(
             ];
             return {
               html,
-              tags: links.map((attrs) => ({ tag: "link", attrs, injectTo: "head" as const })),
+              tags: [
+                ...links.map((attrs) => ({ tag: "link", attrs, injectTo: "head" as const })),
+                ...themeTags,
+              ],
             };
           }
 
@@ -309,9 +333,12 @@ export function companionLanding<L extends Language>(
           const isNotFound = ctx.path.endsWith("404.html");
           const template =
             language === defaultLanguage || isNotFound ? html : readFileSync(templatePath, "utf8");
-          return renderTemplate(template, language.code, locales[language.code], (key) =>
-            generated(key, language),
-          );
+          return {
+            html: renderTemplate(template, language.code, locales[language.code], (key) =>
+              generated(key, language),
+            ),
+            tags: themeTags,
+          };
         },
       },
       generateBundle() {
