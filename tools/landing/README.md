@@ -51,10 +51,10 @@ its head, after its `theme-color` metas: before the first paint it sets the them
 colour of the one whose `media` selects that theme (for dark, `(prefers-color-scheme: dark)` or
 `not (prefers-color-scheme: light)`; a `media` that isn't one such feature is skipped), so choosing dark on a light
 system darkens the browser bar on every page, not only on the home page whose own script recolours the metas. The CSP
-hashes it like the other inline scripts. A landing whose hand-written pages (the 404, the legal pages, a comparison) each carry their own inline
-`<script>` that reads `localStorage.theme` and sets only `data-theme` can delete that copy from every page once it is
-on a kit with `themeScript`: the kit's script does the same and also sets `theme-color`. `themeScript: false` leaves
-it out.
+hashes it like the other inline scripts. A landing whose pages each carry their own inline `<script>` that reads
+`localStorage.theme` and sets only `data-theme` (the home pages, `404.html` and the hand-written pages alike) can
+delete that copy from every one of them once it is on a kit with `themeScript`: the kit's script does the same and also
+sets `theme-color`. `themeScript: false` leaves it out.
 
 The template's `{{key}}` placeholders are the app's own (`placeholders`, asked first), then the generated ones:
 `langRedirectScript`, `storeButton`, `storeButtonBig`, `contactEmail`, `legal<Page>Url`, `jsonLd`,

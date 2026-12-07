@@ -238,13 +238,37 @@ describe("companionLanding", () => {
     ];
     expect(painted("dark", mixed)).toEqual(["#1f1a14", "#1f1a14"]);
     expect(painted("light", mixed)).toEqual(["#fff8e7", "#fff8e7"]);
-    // Written without spaces, in capitals, or behind a media type: the same scheme.
+    // Written without spaces, in capitals, or behind a media type: the same scheme. Each form is on the meta the
+    // chosen theme picks (the other one is plain), so a form the script can't read leaves both colours as they were.
+    for (const [theme, form] of [
+      ["dark", "(prefers-color-scheme:dark)"],
+      ["dark", "( prefers-color-scheme : dark )"],
+      ["dark", "(PREFERS-COLOR-SCHEME: DARK)"],
+      ["dark", "screen and (prefers-color-scheme: dark)"],
+      ["dark", "all and (prefers-color-scheme: dark)"],
+      ["dark", "only screen and (prefers-color-scheme: dark)"],
+      ["dark", "ONLY SCREEN AND (PREFERS-COLOR-SCHEME:DARK)"],
+      ["dark", "NOT (prefers-color-scheme: light)"],
+      ["light", "Screen And (Prefers-Color-Scheme: Light)"],
+      ["light", "not screen and (prefers-color-scheme:dark)"],
+    ] as const) {
+      const colors = { light: "#fff8e7", dark: "#1f1a14" };
+      const other = theme === "dark" ? "light" : "dark";
+      expect(
+        painted(theme, [
+          [`(prefers-color-scheme: ${other})`, colors[other]],
+          [form, colors[theme]],
+        ]),
+        form,
+      ).toEqual([colors[theme], colors[theme]]);
+    }
+    // `only` needs a media type before the feature; without one the media is invalid, so it is skipped.
     expect(
       painted("dark", [
-        ["SCREEN AND (prefers-color-scheme:LIGHT)", "#fff8e7"],
-        ["( prefers-color-scheme : dark )", "#1f1a14"],
+        ["only (prefers-color-scheme: dark)", "#1f1a14"],
+        ["(prefers-color-scheme: light)", "#fff8e7"],
       ]),
-    ).toEqual(["#1f1a14", "#1f1a14"]);
+    ).toEqual(["#1f1a14", "#fff8e7"]);
     // A media that names both words selects neither on its own: it is skipped, not guessed at.
     expect(
       painted("light", [
