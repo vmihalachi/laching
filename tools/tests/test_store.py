@@ -931,6 +931,34 @@ class StoreTests(FixtureAppTestCase):
         sync.version("1.0.1", False, None)
         self.assertEqual(live["attributes"]["releaseType"], "MANUAL", "a locked version isn't touched")
 
+    def test_the_copyright_follows_the_config_and_without_it_the_version_keeps_its_own(self):
+        api, version = self.setup_app()
+        version["attributes"]["copyright"] = "2026 The Owner"
+        lines = []
+        sync = push.Sync(self.listing, api, apply=True, log=lines.append)
+        sync.version("1.0.2", False, None)
+        self.assertEqual(version["attributes"]["copyright"], self.listing.copyright, "set from the config")
+        self.assertIn("  set copyright on the version", lines)
+
+        path = self.root / "companion.json"
+        config = json.loads(path.read_text("utf8"))
+        del config["store"]["apple"]["copyright"]
+        path.write_text(json.dumps(config), "utf8")
+        self.listing = listing_module.load(self.root)
+        self.assertIsNone(self.listing.copyright)
+        version["attributes"]["copyright"] = "2026 The Owner"
+        for apply in (False, True):
+            api.calls.clear()
+            lines.clear()
+            sync = push.Sync(self.listing, api, apply=apply, log=lines.append)
+            sync.version("1.0.2", False, None)
+            self.assertEqual([line for line in lines if "on the version" in line], [], f"apply={apply}")
+            self.assertEqual([call for call in api.calls if call[1] == "appStoreVersions"], [])
+            self.assertEqual(version["attributes"]["copyright"], "2026 The Owner", "never nulled")
+        created = sync.version("1.0.3", True, None)
+        self.assertNotIn("copyright", created["attributes"], "a version it creates gets none either, not a null")
+        self.assertEqual(created["attributes"]["releaseType"], "MANUAL")
+
     def header_app(self):
         self.enable_ios()
         api, _ = self.setup_app()
