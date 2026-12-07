@@ -37,7 +37,8 @@ public sealed class RiggedCharacter(CharacterArt art)
     {
         var rig = Art.Rig;
         var m = MoodRig(mood);
-        var swayPhase = Wrapped(time, m.SwayPeriod) / m.SwayPeriod;
+        // A period of 0 or less is a mood that doesn't sway: the head stays at its droop, never NaN.
+        var swayPhase = m.SwayPeriod > 0 ? Wrapped(time, m.SwayPeriod) / m.SwayPeriod : 0;
         var angle = m.Droop + m.Sway * Math.Sin(2 * Math.PI * swayPhase);
         string mouth;
         double pulse;

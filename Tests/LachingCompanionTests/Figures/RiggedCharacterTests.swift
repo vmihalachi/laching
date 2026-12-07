@@ -52,6 +52,40 @@ final class RiggedCharacterTests: XCTestCase {
         }
     }
 
+    func testASwayPeriodOfZeroKeepsTheHeadAtItsDroop() {
+        // A mood that never sways may give its period as 0: the head stays at the droop, and no transform is NaN.
+        for sway in [0.0, 3] {
+            let still = fixture(.shushed, sway: sway, swayPeriod: 0)
+            for time in [0, 1.5] {
+                let pose = still.pose(mood: .shushed, time: time)
+                XCTAssertEqual(pose.headAngle, 14, "sway \(sway) at \(time)")
+                for layer in still.layers(for: pose) {
+                    let t = layer.transform
+                    XCTAssertTrue([t.a, t.b, t.c, t.d, t.tx, t.ty].allSatisfy(\.isFinite), "\(layer.name), sway \(sway) at \(time)")
+                }
+            }
+            XCTAssertEqual(still.stillPose(mood: .shushed).headAngle, 14, "sway \(sway)")
+        }
+    }
+
+    /// The fixture with `mood`'s sway replaced.
+    private func fixture(_ mood: Mood, sway: Double, swayPeriod: Double) -> RiggedCharacter {
+        let art = FixtureArt.vector
+        let rig = art.rig
+        let m = rig.moods[mood]!
+        var moods = rig.moods
+        moods[mood] = MoodRig(
+            eyes: m.eyes, mouth: m.mouth, mouthRate: m.mouthRate, headExtras: m.headExtras, overlays: m.overlays, blink: m.blink,
+            droop: m.droop, sink: m.sink, sway: sway, swayPeriod: swayPeriod, pulse: m.pulse, restMouth: m.restMouth)
+        return RiggedCharacter(
+            art: CharacterArt(
+                skin: art.skin, viewBox: art.viewBox, pivots: art.pivots, parts: art.parts,
+                rig: Rig(
+                    period: rig.period, stillTime: rig.stillTime, always: rig.always, head: rig.head, stem: rig.stem,
+                    pulse: rig.pulse, blink: rig.blink, moods: moods, glyph: rig.glyph, bubble: rig.bubble),
+                glyphSize: art.glyphSize, glyphFrames: art.glyphFrames))
+    }
+
     func testBlinkSchedule() {
         // Intervals 4.2, 5.6, 3.8 (a 13.6 s cycle); each blink is the interval's last 0.12 s.
         XCTAssertTrue(character.pose(mood: .awake, time: 4.15).blinking)

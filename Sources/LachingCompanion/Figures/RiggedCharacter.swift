@@ -29,7 +29,8 @@ public struct RiggedCharacter: Sendable {
     public func pose(mood: Mood, time: Double, mouthLevel: Int?) -> Pose {
         let rig = art.rig
         let m = moodRig(mood)
-        let swayPhase = Self.wrapped(time, m.swayPeriod) / m.swayPeriod
+        // A period of 0 or less is a mood that doesn't sway: the head stays at its droop, never NaN.
+        let swayPhase = m.swayPeriod > 0 ? Self.wrapped(time, m.swayPeriod) / m.swayPeriod : 0
         let angle = m.droop + m.sway * sin(2 * .pi * swayPhase)
         let mouth: String
         let pulse: Double

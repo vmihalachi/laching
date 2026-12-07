@@ -120,6 +120,7 @@ public struct MoodRig: Equatable, Sendable, Decodable {
     public let sink: Double
     /// Sway amplitude in degrees over `swayPeriod` seconds.
     public let sway: Double
+    /// Seconds for one sway; 0 or less doesn't sway.
     public let swayPeriod: Double
     /// Pulse amplitude (0.03 = 3 %).
     public let pulse: Double

@@ -61,6 +61,7 @@ public sealed record BubbleAnchor(string Pivot, double Tuck);
 /// <param name="Overlays">Parts drawn last and never moved, such as the sleeping "zz".</param>
 /// <param name="Droop">Degrees, clockwise, around the head's pivot.</param>
 /// <param name="Sway">Sway amplitude in degrees over <paramref name="SwayPeriod"/> seconds.</param>
+/// <param name="SwayPeriod">Seconds for one sway; 0 or less doesn't sway.</param>
 /// <param name="Pulse">Pulse amplitude (0.03 = 3 %).</param>
 /// <param name="RestMouth">
 /// The closed mouth between words when a recorded clip's envelope drives the mouth (level 0); null uses the first of
