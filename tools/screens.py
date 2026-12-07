@@ -41,8 +41,9 @@ run.
 
 `--only` takes canonical screen names; `--platforms` platform names or capture kinds. A sheet leaves out platforms
 without the screen and the ones not captured in that language. `diff` keeps a 256-bit difference hash per image, so a
-review looks at the sheets that changed (index.html opens on those) and the fit checks cover the rest. Needs Pillow:
-when this Python lacks it, the macOS one (/usr/bin/python3) runs instead.
+review looks at the sheets that changed (index.html opens on those) and the fit checks cover the rest. Needs Python
+3.11 or later with Pillow 13 or later (PILLOW_MINIMUM), and stops with one line naming the install command otherwise:
+no other Python runs instead, so macOS's /usr/bin/python3 (3.9, Pillow 11.3 at most) never does.
 """
 
 from __future__ import annotations
@@ -84,16 +85,49 @@ SIMULATOR_DEFAULTS = (*sim.ACCESSIBILITY, ("com.apple.springboard", "SBChamoisWi
 TOP_HEIGHT, BOTTOM_HEIGHT = 760, 960
 
 
-def need_pillow() -> None:
-    """Runs this file under /usr/bin/python3 (which has Pillow on macOS) when this Python lacks it."""
+PYTHON_MINIMUM = (3, 11)
+PILLOW_MINIMUM = (13, 0)
+"""Pillow 13.0.0 is the first without the heap overflows of GHSA-5x8w-8jj5-q52h (FlashPix JPEG decoding) and
+GHSA-xcvg-w56q-r89m (saving TIFF through libtiff), and it needs Python 3.11, so macOS's /usr/bin/python3 (3.9, whose
+newest Pillow is 11.3) can never run this file."""
+PILLOW_REQUIREMENT = "'Pillow>=13'"
+SUGGESTED_PYTHON = "/opt/homebrew/bin/python3.14"
+
+
+def installed_pillow() -> str | None:
+    """This Python's Pillow version, or None without one."""
     try:
-        import PIL  # noqa: F401
+        import PIL
     except ImportError:
-        system = "/usr/bin/python3"
-        if sys.executable != system and Path(system).exists() and subprocess.run(
-                [system, "-c", "import PIL"], capture_output=True).returncode == 0:
-            os.execv(system, [system, str(Path(__file__).resolve()), *sys.argv[1:]])
-        sys.exit("screens: needs Pillow (python3 -m pip install Pillow)")
+        return None
+    return getattr(PIL, "__version__", "0")
+
+
+def pillow_problem(python: tuple = sys.version_info, find=None) -> str | None:
+    """Why this file can't run here, in one line with the command that fixes it: a Python older than PYTHON_MINIMUM, no
+    Pillow, or one older than PILLOW_MINIMUM. None when it can. `find` gives the Pillow version (installed_pillow)."""
+    wanted = ".".join(map(str, PYTHON_MINIMUM))
+    pillow = ".".join(map(str, PILLOW_MINIMUM[:1]))
+    install = f"-m pip install --user --break-system-packages {PILLOW_REQUIREMENT}"  # a Homebrew one is PEP 668's
+    here = f"-m pip install {PILLOW_REQUIREMENT}" if sys.prefix != sys.base_prefix else install  # a venv takes no --user
+    if tuple(python[:2]) < PYTHON_MINIMUM:
+        return (f"screens: needs Python {wanted} or later with Pillow {pillow} or later, and {sys.executable} is "
+                f"{'.'.join(map(str, python[:3]))}: install Pillow into a newer one ({SUGGESTED_PYTHON} {install}) "
+                f"and run this file with it ({SUGGESTED_PYTHON} laching/tools/screens.py ...)")
+    version = (find or installed_pillow)()
+    if version is None:
+        return f"screens: needs Pillow {pillow} or later, which {sys.executable} lacks: {sys.executable} {here}"
+    if tuple(int(part) for part in re.findall(r"\d+", version)[:2]) < PILLOW_MINIMUM:
+        return (f"screens: needs Pillow {pillow} or later (older ones have heap overflows), and {sys.executable} has "
+                f"Pillow {version}: {sys.executable} {here.replace(' install ', ' install --upgrade ')}")
+    return None
+
+
+def need_pillow(python: tuple = sys.version_info, find=None) -> None:
+    """Stops with pillow_problem's line when this Python can't run this file; never runs another Python instead."""
+    problem = pillow_problem(python, find)
+    if problem:
+        sys.exit(problem)
 
 
 # The manifest.

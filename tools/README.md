@@ -514,7 +514,10 @@ simulators and emulators at once in all, shared among the platforms in proportio
 that never came up, or a platform whose capture stopped, is a problem for each of its languages); `compare`
 makes one sheet per screen, language and theme (desktops on top, devices below, one height per row) and an
 `index.html` to flip through them; `diff --against NAME` and `accept NAME` keep a perceptual hash per image, so a
-review looks only at what changed. Needs Pillow (re-runs under `/usr/bin/python3` when this Python lacks it).
+review looks only at what changed. Needs Python 3.11 or later with Pillow 13 or later (older Pillows have heap
+overflows, and macOS's `/usr/bin/python3` is 3.9, which no fixed Pillow supports): without them it stops with the
+command to run, for example `/opt/homebrew/bin/python3.14 -m pip install --user --break-system-packages 'Pillow>=13'`,
+then `/opt/homebrew/bin/python3.14 laching/tools/screens.py capture`. It never runs another Python instead.
 
 ## `install-dev.sh` and `dev-icon.swift`
 
