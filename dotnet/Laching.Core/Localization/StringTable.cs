@@ -33,20 +33,31 @@ public abstract class StringTable
     /// </summary>
     public string Localize(string key, string source) => Lookup(ReswName.For(key)) ?? source;
 
-    /// <summary><see cref="Get"/> with its placeholders filled.</summary>
-    public string Format(string key, params object[] args) => string.Format(Culture, Get(key), args);
+    /// <summary>
+    /// <see cref="Get"/> with its placeholders filled. A missing key that takes no arguments comes back as written,
+    /// as from <see cref="Get"/>.
+    /// </summary>
+    public string Format(string key, params object[] args) =>
+        Lookup(ReswName.For(key)) is { } text ? string.Format(Culture, text, args) : FormatFallback(key, args);
 
     /// <summary>A plural string: <paramref name="count"/> picks the variant; pass it in <paramref name="args"/> too.</summary>
     public string Plural(string key, int count, params object[] args)
     {
         var name = ReswName.For(key);
-        var text = Lookup($"{name}__{PluralRules.Category(Language, count)}") ?? Lookup($"{name}__other") ?? Fallback(key);
-        return string.Format(Culture, text, args);
+        var text = Lookup($"{name}__{PluralRules.Category(Language, count)}") ?? Lookup($"{name}__other");
+        return text is null ? FormatFallback(key, args) : string.Format(Culture, text, args);
     }
 
     private string Fallback(string key)
     {
         OnMissing(key);
         return ReswName.FallbackText(key);
+    }
+
+    // A key without a specifier falls back as written, braces single: string.Format would throw on them.
+    private string FormatFallback(string key, object[] args)
+    {
+        var text = Fallback(key);
+        return ReswName.TakesArguments(key) ? string.Format(Culture, text, args) : text;
     }
 }

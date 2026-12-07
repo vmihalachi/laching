@@ -14,6 +14,15 @@ class ResourceNamesTests {
     }
 
     @Test
+    fun `fallback text leaves a key without arguments as written`() {
+        assertEquals("Tap {here} to start", ResourceNames.fallbackText("Tap {here} to start"))
+        assertEquals("100%% of {it}", ResourceNames.fallbackText("100%% of {it}"))
+        assertEquals("{{it}} is 100% of {0}", ResourceNames.fallbackText("{it} is 100%% of %@"))
+        // A caller that formats every fallback still shows the key as written: format leaves a bare brace alone.
+        assertEquals("Tap {here} to start", ResourceNames.format(ResourceNames.fallbackText("Tap {here} to start"), 3))
+    }
+
+    @Test
     fun `format fills placeholders and unescapes braces`() {
         assertEquals("x of 3, 100%", ResourceNames.format("{1} of {0}, 100%", 3, "x"))
         assertEquals("{braces} 5", ResourceNames.format("{{braces}} {0}", 5))
