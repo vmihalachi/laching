@@ -308,6 +308,8 @@ def check(config: companion.Config, langs: list[str] | None) -> int:
     style = companion.rel(style_dir, config.root)
     rules = Rules(style_dir, config.root)
     source = config.source_language
+    if unknown := [lang for lang in langs or () if lang not in config.languages]:
+        companion.fail(f"{NAME}: unknown language {', '.join(unknown)} (languages.all: {', '.join(config.languages)})")
     findings = 0
     for lang in config.languages:
         if lang == source or (langs and lang not in langs):
