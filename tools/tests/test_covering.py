@@ -89,6 +89,30 @@ class CoveringTests(unittest.TestCase):
                     globs = re.findall(r'^      - "([^"]+)"$', paths, re.M)
                     self.assertTrue(any(fnmatchcase(path, glob) for glob in globs), f"tools.yml's {name} paths")
 
+    def test_every_file_the_landing_tests_read_outside_the_kit_runs_them(self):
+        # voice.test.ts reads the apps' beat from PhraseTiming.swift: a change to that file that neither verify.sh's
+        # landing= pattern nor tools.yml's paths name leaves the test unrun, and the kit's beat behind.
+        script = (REPO / "scripts/verify.sh").read_text("utf8")
+        found = re.search(r"^landing='([^']*)'$", script, re.M)
+        self.assertIsNotNone(found, "verify.sh's landing= line, as this test reads it")
+        pattern = re.compile(found[1])
+        workflow = (REPO / ".github/workflows/tools.yml").read_text("utf8").split("\n  workflow_dispatch:")[0]
+        push, pull_request = workflow.split("\n  pull_request:\n", 1)
+        kit = REPO / "tools/landing"
+        read = set()
+        for test in sorted((kit / "test").glob("*.ts")):
+            for relative in re.findall(r'"((?:\.\./)+[^"]+)"', test.read_text("utf8")):
+                path = Path(os.path.normpath(test.parent / relative))
+                if path.is_file() and kit not in path.parents:
+                    read.add(path.relative_to(REPO).as_posix())
+        self.assertIn("Sources/LachingCompanion/Phrases/PhraseTiming.swift", read, "the paths, as this test reads them")
+        for path in sorted(read):
+            with self.subTest(path=path):
+                self.assertRegex(path, pattern, "verify.sh's landing= pattern")
+                for name, paths in (("push", push), ("pull_request", pull_request)):
+                    globs = re.findall(r'^      - "([^"]+)"$', paths, re.M)
+                    self.assertTrue(any(fnmatchcase(path, glob) for glob in globs), f"tools.yml's {name} paths")
+
 
 class PythonTests(unittest.TestCase):
     def test_a_new_enough_python_runs_on(self):

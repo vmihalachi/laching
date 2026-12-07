@@ -4,7 +4,8 @@ name: Tools
 # scripts/release.sh with release.yml's plan step, that the NuGet packages' READMEs link only absolutely, and the
 # @laching/landing package (tools/landing, Node 24). release.yml calls it (workflow_call) with the commit it plans to
 # tag, and tags nothing unless the tools pass: the apps run them from the submodule. Called, only the tools job runs:
-# release.yml's own landing job tests and packs @laching/landing.
+# release.yml's own landing job tests and packs @laching/landing. PhraseTiming.swift is in the paths because the landing
+# package's voice test reads the apps' beat from it: a pull request that changes the beat runs that test.
 on:
   push:
     branches:
@@ -26,6 +27,7 @@ on:
       - "dotnet/Directory.Build.targets"
       - "web/README.md"
       - "web/Directory.Build.targets"
+      - "Sources/LachingCompanion/Phrases/PhraseTiming.swift"
   pull_request:
     paths:
       - "tools/**"
@@ -44,6 +46,7 @@ on:
       - "dotnet/Directory.Build.targets"
       - "web/README.md"
       - "web/Directory.Build.targets"
+      - "Sources/LachingCompanion/Phrases/PhraseTiming.swift"
   workflow_dispatch:
   workflow_call:
     inputs:
