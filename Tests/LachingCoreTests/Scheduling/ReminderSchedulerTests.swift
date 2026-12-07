@@ -535,6 +535,58 @@ final class ReminderSchedulerTests: XCTestCase {
             [ConformanceSupport.monday(10, 5), ConformanceSupport.monday(10, 50)])
     }
 
+    /// A scheduler built Monday 09:30 with quiet hour 12, jitter 300 s and `SplitMix64(seed: 42)`, paused until `pausedUntil`.
+    private func jitteredPausedScheduler(until pausedUntil: Date) -> ReminderScheduler {
+        var config = SchedulerConfig()
+        config.quietHours = [12]
+        config.intervalJitter = 300
+        clock = MockClock(ConformanceSupport.monday(9, 30))
+        idle = MockIdle()
+        busy = MockBusy()
+        let s = ReminderScheduler(
+            config: config, clock: clock, idle: idle, busy: busy, calendar: calendar, random: SplitMix64(seed: 42))
+        s.pause(until: pausedUntil)
+        return s
+    }
+
+    /// Ticks at `from` and then every second through `until`; the instants it reminded at.
+    private func tickEverySecond(_ s: ReminderScheduler, from: Date, until: Date) -> [Date] {
+        clock.now = from
+        var fired: [Date] = []
+        if s.tick() == .remind { fired.append(clock.now) }
+        while clock.now < until {
+            clock.now = clock.now.addingTimeInterval(1)
+            if s.tick() == .remind { fired.append(clock.now) }
+        }
+        return fired
+    }
+
+    func testUpcomingRemindersDrawLikeTickWhereAPauseEndsOutsideTheActiveHours() async {
+        let at = { (h: Int, m: Int, s: Double) in ConformanceSupport.monday(h, m).addingTimeInterval(s) }
+        let end = ConformanceSupport.monday(16)
+
+        let inside = jitteredPausedScheduler(until: ConformanceSupport.monday(11, 10))
+        let afterInside = inside.upcomingReminders(from: ConformanceSupport.monday(9, 30), until: end)
+        XCTAssertEqual(afterInside, [at(11, 51, 36), at(13, 43, 27), at(14, 23, 50), at(15, 12, 31), at(15, 54, 42)])
+        XCTAssertEqual(tickEverySecond(inside, from: ConformanceSupport.monday(9, 30), until: end), afterInside, "ends inside")
+
+        // tick draws an interval where the pause ends, at 12:10, and drops it in the quiet hour: the plan does too.
+        let fired = [at(13, 42, 47), at(14, 26, 14), at(15, 6, 37), at(15, 55, 18)]
+        let quiet = jitteredPausedScheduler(until: ConformanceSupport.monday(12, 10))
+        XCTAssertEqual(quiet.upcomingReminders(from: ConformanceSupport.monday(9, 30), until: end), fired)
+        XCTAssertEqual(tickEverySecond(quiet, from: ConformanceSupport.monday(9, 30), until: end), fired, "ends in a quiet hour")
+
+        // A pause at or before `from` ends at tick's first call, at `from`, inside the active hours or not.
+        let before = jitteredPausedScheduler(until: ConformanceSupport.monday(11, 10))
+        XCTAssertEqual(before.upcomingReminders(from: ConformanceSupport.monday(11, 20), until: end), fired)
+        XCTAssertEqual(tickEverySecond(before, from: ConformanceSupport.monday(11, 20), until: end), fired, "ends before from")
+        for from in [ConformanceSupport.monday(12, 10), ConformanceSupport.monday(12, 20)] {
+            let early = jitteredPausedScheduler(until: ConformanceSupport.monday(12, 10))
+            XCTAssertEqual(early.upcomingReminders(from: from, until: end), fired, "planned from \(from)")
+            XCTAssertEqual(tickEverySecond(early, from: from, until: end), fired, "fired from \(from)")
+        }
+    }
+
     func testJitterIsClampedSoTheIntervalNeverDropsBelowASecond() async {
         var config = SchedulerConfig()
         config.interval = 60

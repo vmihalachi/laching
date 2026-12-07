@@ -242,9 +242,9 @@ public class ReminderScheduler(
      *   from there, so the fired dates fall behind the planned ones.
      * - [nextFireDate] is null or after [from], and no reminder is held ([isHolding]). One at or before [from] is
      *   fired by the first call, a reminder at [from] that the plan leaves out.
-     * - With jitter, any [pausedUntil] not after [until] ends inside the active hours, where one at or before [from]
-     *   ends at [from]. [tick] ends a pause at its first call at or after [pausedUntil], draws an interval there and
-     *   drops it when the hours aren't active, where the plan draws none, so every later interval differs.
+     *
+     * A [pausedUntil] needs no condition: [tick] ends it at its first call at or after it (at [from] for one at or
+     * before [from]) and draws an interval there, dropped outside the active hours, and the plan draws the same.
      *
      * Run less often, say only at the planned dates, it draws at other instants and drifts from the plan: a fire date
      * set before quiet or inactive hours is still pending after them, so the next call fires it and draws the next
@@ -280,7 +280,9 @@ public class ReminderScheduler(
                     cursor = pause
                 }
                 paused = null
-                fire = if (isWithinActiveHours(cursor)) cursor.plusSeconds(nextInterval(rng)) else null
+                // Like tick, draw where the pause ends and drop the interval outside the active hours.
+                val interval = nextInterval(rng)
+                fire = if (isWithinActiveHours(cursor)) cursor.plusSeconds(interval) else null
                 continue
             }
 
