@@ -2,6 +2,10 @@
     import LachingCompanion
     import SwiftUI
 
+    /// Noon UTC on 2001-01-15, the day the settings editors set a time of day on. No time zone skips a minute of that
+    /// day, where today can be the day the clocks go forward: an hour set on it would come back as the next one.
+    let fullClockDay = Date(timeIntervalSinceReferenceDate: 14 * 86_400 + 12 * 3_600)
+
     /// The active hours' from / to time pickers and the weekday chips (in the order the user's calendar starts its week),
     /// for Settings and onboarding. Every word is the app's; the chips take the app's toggle style.
     public struct ActiveHoursEditor<Chip: ToggleStyle>: View {
@@ -59,14 +63,15 @@
             (0..<7).map { (firstWeekday - 1 + $0) % 7 + 1 }
         }
 
-        /// A minute of the day (`activeStartMinute`, `activeEndMinute`) as today's date at that time, for a time picker.
+        /// A minute of the day (`activeStartMinute`, `activeEndMinute`) as a date at that time, for a time picker: on a fixed
+        /// day (`fullClockDay`), never today.
         public static func minuteBinding(
             _ settings: CompanionSettings, _ key: ReferenceWritableKeyPath<CompanionSettings, Int>, calendar: Calendar = .current
         ) -> Binding<Date> {
             Binding(
                 get: {
                     let minute = settings[keyPath: key]
-                    return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: Date()) ?? Date()
+                    return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: fullClockDay) ?? fullClockDay
                 },
                 set: { date in
                     let components = calendar.dateComponents([.hour, .minute], from: date)
