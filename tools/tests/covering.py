@@ -14,7 +14,8 @@ ALL = None
 """The files every test leans on: a change runs them all."""
 
 EVERY = ("test_scripts.SharedFilesTests",)
-"""What reads every file under tools/: no app is named, every skill is well formed."""
+"""What reads every file under tools/: no app is named, every skill is well formed, every shell script parses and every
+Python tool prints UTF-8."""
 
 SHARED = (
     "tools/companion.py",
@@ -43,6 +44,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/conformance.sh": ("test_scripts",),
     "tools/dev-icon.swift": ("test_scripts",),  # install-dev.sh
     "tools/fonts.py": ("test_scripts",),
+    "tools/hooks/hook.py": ("test_hook", "test_release_gate"),  # release-gate.py runs `hook.py skips --json`
     "tools/hooks/*": ("test_hook",),
     "tools/install-dev.sh": ("test_scripts",),
     "tools/ios-destination.py": ("test_ci_macos", "test_ios_destination"),
@@ -69,15 +71,18 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/voice-review-strings.json": ("test_voice",),
     "tools/windows/vm.py": ("test_vm",),
     "tools/windows/vm.sh": ("test_vm", "test_scripts"),
-    "tools/windows/vm-guest.ps1": ("test_vm",),
+    "tools/windows/vm-guest.ps1": ("test_vm", "test_windows"),  # test_windows parses every .ps1
     "tools/windows/screenshots.ps1": ("test_windows", "test_scripts", "test_vm"),
     "tools/windows/check-layout.ps1": ("test_windows", "test_vm"),
+    "tools/windows/assets.py": ("test_windows", "test_hook"),  # test_hook loads it
     "tools/windows/*": ("test_windows",),
     "tools/xcodegen/*": ("test_conform",),
-    # The Mac project's example spec, which test_conform has XcodeGen resolve over the template.
+    # The Mac project's example spec, which test_conform has XcodeGen resolve over the template, and the hooks block
+    # it shows, the one conform asks for.
     "tools/README.md": ("test_conform",),
-    # Read by no test but EVERY's.
+    # Read by no test but EVERY's (and, for the kit's package.json, test_release).
     "tools/skills/*": (),
+    "tools/landing/package.json": ("test_release",),  # copied for release.sh's landing check (test_release.COPIED)
     "tools/landing/*": (),  # verify.sh's @laching/landing check tests it
     # The repository's fixture skins, which test_character compiles.
     "Tests/Fixtures/*": ("test_character",),
@@ -102,8 +107,8 @@ COVERS: dict[str, tuple[str, ...]] = {
     ".claude/hooks/validate.py": ("test_hook",),
     # Laching's own pre-commit hook, which test_githooks commits through.
     ".githooks/*": ("test_githooks",),
-    # The packages' READMEs and the build files that pack them: test_release checks that every link is absolute, and
-    # copies the projects for release.sh's nuget and web checks.
+    # The packages' READMEs and the build files: test_release checks that every link is absolute, and copies every
+    # project under dotnet/ and web/src/ (the tests' and Fixture.App's too) for release.sh's nuget and web checks.
     "dotnet/README.md": ("test_release.PackedReadmeTests",),
     "web/README.md": ("test_release.PackedReadmeTests",),
     "dotnet/Directory.Build.targets": ("test_release",),

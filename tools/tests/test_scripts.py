@@ -76,22 +76,6 @@ class ScriptTests(FixtureAppTestCase):
             env=environment, capture_output=True, encoding="utf8",
         )
 
-    def test_every_shell_script_parses(self):
-        for script in TOOLS.glob("*.sh"):
-            result = subprocess.run(["bash", "-n", str(script)], capture_output=True, encoding="utf8")
-            self.assertEqual(result.returncode, 0, f"{script.name}: {result.stderr}")
-            self.assertTrue(os.access(script, os.X_OK), f"{script.name} isn't executable")
-
-    def test_every_python_tool_prints_utf8(self):
-        # A cp1252 Windows console can't encode the tools' arrows and ellipses: each sets UTF-8 before it prints.
-        for script in TOOLS.rglob("*.py"):
-            text = script.read_text("utf8")
-            if "tests" in script.parts or '__name__ == "__main__"' not in text:
-                continue
-            main = text.split('__name__ == "__main__":', 1)[1]
-            self.assertRegex("\n".join(main.split("\n")[1:3]), r"utf8_console\(\)|stream\.reconfigure\(",
-                             f"{script.relative_to(TOOLS)}: call companion.utf8_console() first under __main__")
-
     def test_utf8_console_survives_a_cp1252_console(self):
         result = subprocess.run(
             [sys.executable, "-c", "import companion; companion.utf8_console(); print('a \\u2192 b \\u2026')"],
@@ -1937,7 +1921,25 @@ class DevIconTests(unittest.TestCase):
 
 
 class SharedFilesTests(unittest.TestCase):
-    """The tools and skills are shared by every app: none names one, and every skill is well formed."""
+    """The tools and skills are shared by every app: none names one, every skill is well formed, every shell script
+    parses and every Python tool prints UTF-8. These read every file under tools/, so covering.EVERY runs them for any
+    tools/ change."""
+
+    def test_every_shell_script_parses(self):
+        for script in TOOLS.glob("*.sh"):
+            result = subprocess.run(["bash", "-n", str(script)], capture_output=True, encoding="utf8")
+            self.assertEqual(result.returncode, 0, f"{script.name}: {result.stderr}")
+            self.assertTrue(os.access(script, os.X_OK), f"{script.name} isn't executable")
+
+    def test_every_python_tool_prints_utf8(self):
+        # A cp1252 Windows console can't encode the tools' arrows and ellipses: each sets UTF-8 before it prints.
+        for script in TOOLS.rglob("*.py"):
+            text = script.read_text("utf8")
+            if "tests" in script.parts or '__name__ == "__main__"' not in text:
+                continue
+            main = text.split('__name__ == "__main__":', 1)[1]
+            self.assertRegex("\n".join(main.split("\n")[1:3]), r"utf8_console\(\)|stream\.reconfigure\(",
+                             f"{script.relative_to(TOOLS)}: call companion.utf8_console() first under __main__")
 
     def test_no_app_is_named(self):
         names = re.compile(r"Sunny|sunnysays|Pagliacci|pagliacci|sunflower")
