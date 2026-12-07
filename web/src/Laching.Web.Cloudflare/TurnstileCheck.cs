@@ -49,12 +49,16 @@ public sealed partial class TurnstileCheck(HttpClient http, IOptions<TurnstileOp
             LogRefused(logger, string.Join(',', result?.ErrorCodes ?? []));
             return false;
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException || IsInvalidCharset(exception))
         {
             LogUnavailable(logger, exception);
             return false;
         }
     }
+
+    // What reading the answer throws when its Content-Type names a charset .NET does not know.
+    private static bool IsInvalidCharset(Exception exception) =>
+        exception is InvalidOperationException { InnerException: ArgumentException };
 
     private sealed record VerifyResult(
         [property: JsonPropertyName("success")] bool Success,
