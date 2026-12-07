@@ -176,9 +176,9 @@
       },
       {
         "id": "european-portuguese",
-        "pattern": "\\b(?:ecrãs?|telemóve(?:l|is)|utilizador(?:es|a)?|ficheiros?|câmaras?|registos?|contactos?|factos?|secç(?:ão|ões)|equipas?|connosco|definições|[Aa]plicaç(?:ão|ões)|[Ee]st(?:á|ou|ás|ão|amos) a \\w+r)\\b",
+        "pattern": "\\b(?i:ecrãs?|telemóve(?:l|is)|utilizador(?:es|a)?|ficheiros?|câmaras?|registos?|contactos?|factos?|secç(?:ão|ões)|equipas?|connosco|definições|aplicaç(?:ão|ões)|est(?:á|ou|ás|ão|amos) a \\w+r)\\b",
         "why": "a European Portuguese word or construction; use the Brazilian one (tela, celular, usuário, arquivo, câmera, registro, ajustes, app or aplicativo, está fazendo)",
-        "bad": ["A câmara está ligada.", "Abre as definições.", "Está a contar.", "Abra a aplicação.", "Aplicações abertas"],
+        "bad": ["A câmara está ligada.", "Abre as definições.", "Está a contar.", "Abra a aplicação.", "Aplicações abertas", "Definições", "Ecrã inteiro", "Ficheiros recentes", "UTILIZADORES"],
         "good": ["A câmera está ligada.", "Abra os ajustes.", "Está contando.", "Abra o app.", "Avaliar o aplicativo"]
       }
     ],
