@@ -967,9 +967,11 @@ plus the phrase bank when present. A stage the app has nothing for runs no comma
   the iOS app in Release, unsigned, when there's an `iosScheme`. The workflow runs it unless `release: false` (on by
   default: a resource that only the Release build drops shows nowhere else; it adds a build or two).
 - `smoke` launches the Release Mac app with `smoke-release.sh` and fails when it quits or leaves a crash report within
-  20 s (the executable and the report are named `mac.app`; it looks for both every 0.2 s and stops at the first). The workflow runs it only with `release` and `hosted`, and
-  the script refuses to run outside CI and on a self-hosted runner: a Release build has the App Store bundle ID, so on
-  the owner's Mac it would open the App Store copy's data.
+  20 s (the executable and the report are named `mac.app`). Every 0.2 s it checks whether the app has quit and whether
+  a report has appeared, and stops at the first of the two; after a report it gives the app 2 s to quit, so the log
+  shows its exit status. The workflow runs it only with `release` and `hosted`, and the script refuses to run outside
+  CI and on a self-hosted runner: a Release build has the App Store bundle ID, so on the owner's Mac it would open the
+  App Store copy's data.
 
 Mac CI requires `mac.format`: an explicit, nonempty array of every owned Swift source directory or `.swift` file, relative to `mac.dir`, including shared/platform sources and core
 sources/tests. For example, `["Desktop", "Mobile", "Common", "Tests", "Core/Sources", "Core/Tests", "Core/Package.swift"]`.

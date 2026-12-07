@@ -38,20 +38,33 @@ reports="$HOME/Library/Logs/DiagnosticReports"
 marker="$(mktemp)"
 log="$(mktemp)"
 crash_report() { find "$reports" -newer "$marker" -name "$MAC_APP_NAME*" 2>/dev/null | head -1 || true; }
+started=$SECONDS
 "$binary" >"$log" 2>&1 &
 pid=$!
 # Looks every 0.2 s for the whole window: a quit or a crash report is seen at once, however late in the window it
 # comes, and a slow machine stretches the window rather than shortening it.
+reported=""
 for ((tick = 0; tick < seconds * 5; tick++)); do
   kill -0 "$pid" 2>/dev/null || break
-  [[ -z "$(crash_report)" ]] || break
+  if [[ -n "$(crash_report)" ]]; then
+    reported=$((SECONDS - started))
+    break
+  fi
   sleep 0.2
 done
+# A crashing app can leave its report a moment before its process is gone: up to 2 s more for the quit, so the log
+# gives its exit status rather than a kill.
+if [[ -n "$reported" ]]; then
+  for ((grace = 0; grace < 10; grace++)); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.2
+  done
+fi
 
 status=0
 if kill -0 "$pid" 2>/dev/null; then
-  if ((tick < seconds * 5)); then
-    echo "Still running when a crash report appeared, $((tick / 5)) s in."
+  if [[ -n "$reported" ]]; then
+    echo "Still running 2 s after a crash report appeared, $reported s in."
   else
     echo "Running after $seconds s."
   fi

@@ -227,10 +227,22 @@ class SmokeReleaseTests(FixtureAppTestCase):
                           f"echo 'EXC_BAD_ACCESS' > {reports}/Fixture-2026-11-02.ips\n")
         self.assertLess(time.monotonic() - started, 20)
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn("Still running when a crash report appeared", done.stdout)
+        self.assertIn("Still running 2 s after a crash report appeared", done.stdout)
         self.assertNotIn("Running after", done.stdout)
+        self.assertNotIn("The app quit", done.stderr)
         self.assertIn("Fixture-2026-11-02.ips", done.stderr)
         self.assertIn("EXC_BAD_ACCESS", done.stderr)
+
+    def test_an_app_that_quits_just_after_its_crash_report_fails_with_its_exit_status(self):
+        # A launch crash can leave its report a moment before the process is gone. The script waits for the quit
+        # rather than killing the app, so the log says how it ended (#369).
+        reports = '"$HOME/Library/Logs/DiagnosticReports"'
+        done = self.smoke(quits=True, seconds=30, then=f"sleep 1\nmkdir -p {reports}\n"
+                          f"echo 'EXC_BAD_ACCESS' > {reports}/Fixture-2026-11-02.ips\nsleep 0.5\n")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("The app quit within 30 s (exit status 3).", done.stderr)
+        self.assertNotIn("Still running", done.stdout)
+        self.assertIn("Fixture-2026-11-02.ips", done.stderr)
 
     def test_refuses_an_app_without_mac_app(self):
         profile = self.root / "companion.json"
