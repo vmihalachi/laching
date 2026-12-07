@@ -14,7 +14,7 @@ import kotlin.math.sqrt
  * Samples SVG path data into dense polylines, one per subpath, for hand-drawn rendering (wobble, dashes, shadows
  * need points, not curves). Reads `M L H V Q T C S A Z` in absolute and relative form; curves and arcs are flattened
  * to segments about `step` units long. Results are cached per path string behind a lock, so any thread may call it.
- * Pure geometry: no views, no drawing. The same sampling as `LachingShell`'s `SVGPath`.
+ * Pure geometry: no views, no drawing. The same sampling as `LachingCore`'s `SVGPath`.
  */
 public object SvgPath {
     private sealed interface Token {
@@ -280,7 +280,8 @@ public object SvgPath {
             sweep: Boolean,
             p: Point,
         ) {
-            if (p == pen) return
+            // As numbers, not as `Point`s: a data class tells -0.0 from 0.0, and a zero-length arc draws nothing.
+            if (p.x == pen.x && p.y == pen.y) return
             var rx = abs(radii.x)
             var ry = abs(radii.y)
             if (rx <= 0 || ry <= 0) return line(p)
