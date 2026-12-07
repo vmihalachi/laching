@@ -200,6 +200,7 @@ class UpcomingRemindersTests {
         val (before, beforeClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
         before.pauseUntil(monday(11, 10))
         val fromActive = before.upcomingReminders(monday(11, 20), monday(16))
+        assertEquals(listOf(at(13, 42, 47), at(14, 26, 14), at(15, 6, 37), at(15, 55, 18)), fromActive)
         assertEquals(fromActive, tickEverySecond(before, beforeClock, monday(11, 20), monday(16)), "ends before from")
         for (from in listOf(monday(12, 10), monday(12, 20))) {
             val (early, earlyClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))

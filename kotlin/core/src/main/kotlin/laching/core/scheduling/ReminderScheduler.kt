@@ -234,6 +234,8 @@ public class ReminderScheduler(
      * With the first kind, [tick] is guaranteed to fire exactly the planned dates when it runs at [from] and then
      * every second through the range, with no idle and no busy input and nothing else called or set on the scheduler
      * meanwhile, and all of these hold (it then draws each interval at the instant the plan did):
+     * - The range holds no more than [limit] dates. The plan stops at [limit] and [tick] does not, so past it [tick]
+     *   fires the planned dates and then more.
      * - [from], [nextFireDate], [pausedUntil] and [SchedulerConfig.intervalSeconds] are whole seconds. A non-whole
      *   interval, or a [nextFireDate] between seconds (from [restore], [snoozeFor] or a non-whole
      *   [SchedulerConfig.afterCallFallbackSeconds]), is fired at the next whole second and the next interval drawn
