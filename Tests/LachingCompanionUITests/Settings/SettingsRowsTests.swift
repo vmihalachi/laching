@@ -20,6 +20,53 @@
             XCTAssertEqual(settings.activeStartMinute, 17 * 60 + 45)
         }
 
+        /// Noon UTC on 2001-01-15, the day the editors set their times on: no time zone skips a minute of it.
+        private static let referenceDay = Date(timeIntervalSinceReferenceDate: 14 * 86_400 + 12 * 3_600)
+
+        private static func calendar(_ identifier: Calendar.Identifier = .gregorian, zone: String) -> Calendar {
+            var calendar = Calendar(identifier: identifier)
+            calendar.timeZone = TimeZone(identifier: zone)!
+            return calendar
+        }
+
+        func testATimePickerShowsTheStoredTimeOnADayWithNoSkippedHour() {
+            // On the day the clocks go forward 02:30 does not exist (in New York; 00:30 in Santiago), and a date set on
+            // today would show the next valid time instead. Buddhist and Persian years are not Gregorian ones.
+            let cases: [(Calendar, Int)] = [
+                (Self.calendar(zone: "America/New_York"), 150), (Self.calendar(zone: "Europe/Rome"), 150),
+                (Self.calendar(zone: "America/Santiago"), 30), (Self.calendar(.buddhist, zone: "Asia/Bangkok"), 150),
+                (Self.calendar(.persian, zone: "Asia/Tehran"), 30),
+            ]
+            for (calendar, minute) in cases {
+                let start = ActiveHoursEditor<DefaultToggleStyle>.minuteBinding(settings, \.activeStartMinute, calendar: calendar)
+                settings.activeStartMinute = minute
+                let expected = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: Self.referenceDay)
+                XCTAssertEqual(start.wrappedValue, expected, "\(calendar.identifier) \(calendar.timeZone.identifier)")
+            }
+        }
+
+        func testATimePickerShowsEveryQuarterHourInEveryTimeZone() {
+            for zone in TimeZone.knownTimeZoneIdentifiers {
+                let calendar = Self.calendar(zone: zone)
+                let start = ActiveHoursEditor<DefaultToggleStyle>.minuteBinding(settings, \.activeStartMinute, calendar: calendar)
+                let moved = stride(from: 0, to: 1440, by: 15).filter { minute in
+                    settings.activeStartMinute = minute
+                    let shown = calendar.dateComponents([.hour, .minute], from: start.wrappedValue)
+                    return shown != DateComponents(hour: minute / 60, minute: minute % 60)
+                }
+                XCTAssertEqual(moved, [], zone)
+            }
+        }
+
+        func testQuietHoursHave24LabelsInEveryTimeZone() {
+            let locale = Locale(identifier: "en_US")
+            for zone in TimeZone.knownTimeZoneIdentifiers {
+                let calendar = Self.calendar(zone: zone)
+                let labels = (0..<24).map { QuietHoursEditor<DefaultToggleStyle>.label($0, locale: locale, calendar: calendar) }
+                XCTAssertEqual(Set(labels).count, 24, "\(zone): \(labels)")
+            }
+        }
+
         func testTheWeekdaysStartWhereTheCalendarStartsItsWeek() {
             XCTAssertEqual(ActiveHoursEditor<DefaultToggleStyle>.orderedWeekdays(firstWeekday: 1), [1, 2, 3, 4, 5, 6, 7])
             XCTAssertEqual(ActiveHoursEditor<DefaultToggleStyle>.orderedWeekdays(firstWeekday: 2), [2, 3, 4, 5, 6, 7, 1])

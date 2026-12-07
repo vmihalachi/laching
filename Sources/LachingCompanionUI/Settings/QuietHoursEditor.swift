@@ -40,9 +40,9 @@
             )
         }
 
-        /// "3 PM" or "15", as `locale` writes hours.
+        /// "3 PM" or "15", as `locale` writes hours. The same 24 labels every day: the hour is set on `fullClockDay`.
         public static func label(_ hour: Int, locale: Locale = .current, calendar: Calendar = .current) -> String {
-            let date = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
+            let date = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: fullClockDay) ?? fullClockDay
             var style = Date.FormatStyle.dateTime.hour()
             style.locale = locale
             style.calendar = calendar
