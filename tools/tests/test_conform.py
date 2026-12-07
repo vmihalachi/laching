@@ -5,12 +5,15 @@ schema wants it) and `companion.py apps` (the apps' pins against the releases, a
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -75,6 +78,8 @@ jobs:
     steps:
       - run: "true"
 """
+# The fixture app's XcodeGen spec, whose last line opens its app target for a test to add to.
+FIXTURE_SPEC = (TOOLS / "tests/fixture-app/macos/project.yml").read_text("utf8")
 
 
 class ConformTests(FixtureAppTestCase):
@@ -608,6 +613,175 @@ class ConformTests(FixtureAppTestCase):
                               encoding="utf8")
         self.assertEqual(done.returncode, 1)
         self.assertIn("conform: companion.json: store.microsoft: missing shots", done.stdout)
+
+    def agents(self) -> tuple[int, str]:
+        with contextlib.redirect_stderr(io.StringIO()):
+            return quiet(conform.write_agents, companion.load(self.root, check=False))
+
+    def test_agents_md_holds_lachings_shared_sections(self):
+        shared = conform.shared_sections()
+        self.assertEqual(list(shared), ["Shared checkout", "Dependency: Laching", "Planned work", "Sessions"])
+        self.assertEqual(self.problems(), [], "an app without an AGENTS.md has none to check")
+        own = "# AGENTS.md — Fixture\n\n## Commands\n\n```sh\nscripts/verify.sh\n```\n"
+        self.write("AGENTS.md", own)
+        writes = "python3 laching/tools/companion.py agents writes it"
+        self.assertEqual(self.problems(), [f'AGENTS.md: lacks Laching\'s section "{name}" (laching/tools/agents/shared.md): '
+                                           f"{writes}" for name in shared])
+
+        # agents appends what's missing, with laching.path for {laching}, and leaves the app's own as it was.
+        self.assertEqual(self.agents()[0], 0)
+        text = (self.root / "AGENTS.md").read_text("utf8")
+        self.assertTrue(text.startswith(own), text)
+        self.assertIn("<!-- laching: Sessions -->\n## Sessions\n\nOne task per session", text)
+        self.assertIn("`python3 laching/tools/companion.py bump X.Y.Z`", text)
+        self.assertNotIn("{laching}", text)
+        self.assertEqual(text.count("<!-- /laching -->"), 4)
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(self.agents(), (0, "agents: AGENTS.md already holds Laching's sections\n"))
+        self.assertEqual((self.root / "AGENTS.md").read_text("utf8"), text, "a second run changes nothing")
+
+        # What the app adds after a section's closing line is its own; an edit inside it isn't.
+        added = text.replace("<!-- /laching -->\n\n<!-- laching: Planned work -->",
+                             "<!-- /laching -->\n\nThe app's own line.\n\n<!-- laching: Planned work -->")
+        self.write("AGENTS.md", added)
+        self.assertIn("The app's own line.", added)
+        self.assertEqual(self.problems(), [])
+        self.write("AGENTS.md", added.replace("One task per session", "Several tasks per session"))
+        self.assertEqual(self.problems(), [
+            'AGENTS.md: Laching\'s section "Sessions" differs from laching/tools/agents/shared.md: python3 laching/tools/'
+            "companion.py agents writes it back (what is the app's own goes after <!-- /laching -->)"])
+        self.assertEqual(self.agents()[0], 0)
+        self.assertEqual((self.root / "AGENTS.md").read_text("utf8"), added)
+
+        # A section the app wrote by hand under the same heading becomes Laching's, its old text kept after it to prune.
+        self.write("AGENTS.md", own + "\n## Sessions\n\nThe app's old words.\n\n## Conventions\n\nKeep it short.\n")
+        self.assertEqual(self.agents()[0], 0)
+        text = (self.root / "AGENTS.md").read_text("utf8")
+        self.assertEqual(text.count("## Sessions"), 1, text)
+        self.assertIn("<!-- /laching -->\n\nThe app's old words.\n\n## Conventions\n\nKeep it short.\n", text)
+        self.assertLess(text.index("## Sessions"), text.index("## Conventions"), "in place, not appended")
+        self.assertEqual(self.problems(), [])
+
+        # A section Laching no longer ships goes; one never closed is reported, and agents writes nothing then.
+        self.write("AGENTS.md", text + "\n<!-- laching: Retired -->\n## Retired\n\nOld.\n<!-- /laching -->\n")
+        self.assertEqual(self.problems(), ['AGENTS.md: "Retired" is no section of Laching\'s (laching/tools/agents/shared.md): '
+                                           "python3 laching/tools/companion.py agents removes it"])
+        self.assertEqual(self.agents()[0], 0)
+        self.assertEqual((self.root / "AGENTS.md").read_text("utf8"), text)
+        twice = text + "\n<!-- laching: Sessions -->\n## Sessions\n\nOld.\n<!-- /laching -->\n"
+        self.write("AGENTS.md", twice)
+        self.assertEqual(self.problems(), ['AGENTS.md: holds Laching\'s section "Sessions" 2 times: python3 laching/tools/'
+                                           "companion.py agents keeps the first"])
+        self.assertEqual(self.agents()[0], 0)
+        self.assertEqual((self.root / "AGENTS.md").read_text("utf8"), text)
+        broken = text.replace("<!-- /laching -->\n\nThe app's old words.", "\nThe app's old words.")
+        self.write("AGENTS.md", broken)
+        self.assertIn("AGENTS.md: <!-- laching: Sessions --> has no <!-- /laching --> before the next section of Laching's "
+                      "or the end", self.problems())
+        done, out = self.agents()
+        self.assertEqual(done, 1, out)
+        self.assertEqual((self.root / "AGENTS.md").read_text("utf8"), broken)
+
+        # Another laching.path is the one the sections name; conform.allow leaves the file to the app.
+        self.write("AGENTS.md", own)
+        self.edit_config(lambda data: data["laching"].update(path="vendor/laching"))
+        self.assertEqual(self.agents()[0], 0)
+        self.assertIn("`python3 vendor/laching/tools/companion.py bump X.Y.Z`", (self.root / "AGENTS.md").read_text("utf8"))
+        self.write("AGENTS.md", own)
+        self.edit_config(lambda data: data.update(conform={"allow": [{"path": "AGENTS.md", "why": "its own words"}]}))
+        self.assertEqual(self.problems(), [])
+
+    def test_companion_py_agents(self):
+        self.write("AGENTS.md", "# AGENTS.md\n")
+        done = subprocess.run([sys.executable, str(TOOLS / "companion.py"), "agents"], cwd=self.root, capture_output=True,
+                              encoding="utf8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("agents: wrote", done.stdout)
+        self.assertEqual(self.problems(), [])
+
+    def spec(self, extra: str) -> None:
+        self.write("macos/project.yml", (FIXTURE_SPEC + extra))
+
+    def test_a_companion_mac_spec_is_built_on_lachings_template(self):
+        self.assertEqual(self.problems(), [], "a spec without the companion layer is no companion Mac target")
+        self.spec("    dependencies:\n      # - package: Laching\n      #   product: LachingCompanion\n")
+        self.assertEqual(self.problems(), [], "a comment links nothing")
+        self.spec("    dependencies:\n      - package: Laching\n        product: LachingCompanionUI\n")
+        self.assertEqual(self.problems(), [], "the UI alone (an iOS target's screenshot run) is no companion Mac target")
+        missing = ("macos/project.yml: links LachingCompanion without Laching's template: include "
+                   "../laching/tools/xcodegen/companion-mac.yml with relativePaths: false and build the app on "
+                   "templates: [LachingCompanionApp] (tools/README.md, *The Mac project*)")
+        self.spec("    dependencies:\n      - package: Laching\n        product: LachingCompanion  # the layer\n")
+        self.assertEqual(self.problems(), [missing])
+
+        include = "include:\n  - path: ../laching/tools/xcodegen/companion-mac.yml\n    relativePaths: false\n"
+        self.write("macos/project.yml", include + FIXTURE_SPEC + "    templates: [LachingCompanionApp]\n")
+        self.assertEqual(self.problems(), [])
+        flow = "include:\n  - {relativePaths: false, path: \"../laching/tools/xcodegen/companion-mac.yml\"}\n"
+        self.write("macos/project.yml", flow + FIXTURE_SPEC + "    templates:\n      - LachingCompanionApp\n")
+        self.assertEqual(self.problems(), [])
+
+        relative = ("macos/project.yml: includes ../laching/tools/xcodegen/companion-mac.yml with paths relative to it: "
+                    "add relativePaths: false, as the template's paths are the app's")
+        for wrong in ("include:\n  - ../laching/tools/xcodegen/companion-mac.yml\n",
+                      "include:\n  - path: ../laching/tools/xcodegen/companion-mac.yml\n",
+                      "include:\n  - path: ../laching/tools/xcodegen/companion-mac.yml\n    relativePaths: true\n"
+                      "  - path: other.yml\n    relativePaths: false\n"):
+            self.write("macos/project.yml", wrong + FIXTURE_SPEC + "    templates: [LachingCompanionApp]\n")
+            self.assertEqual(self.problems(), [relative], wrong)
+        self.write("macos/project.yml", include + FIXTURE_SPEC)
+        self.assertEqual(self.problems(), [
+            "macos/project.yml: includes Laching's template but builds no target on it: templates: [LachingCompanionApp]"])
+
+        self.spec("    dependencies:\n      - package: Laching\n        product: LachingCompanion\n")
+        self.edit_config(lambda data: data.update(conform={"allow": [{"path": "macos/project.yml", "why": "its own"}]}))
+        self.assertEqual(self.problems(), [])
+
+    @unittest.skipUnless(shutil.which("xcodegen"), "needs XcodeGen")
+    def test_the_template_builds_the_readmes_spec(self):
+        """The spec tools/README.md shows, over Laching's template: XcodeGen resolves it to the targets the apps wrote."""
+        spec = re.search(r"```yaml\n(name: Example\n.*?)```", (TOOLS / "README.md").read_text("utf-8"), re.S).group(1)
+        self.write("macos/project.yml", spec.replace("X.Y.Z", "1.0.0"))
+        self.assertEqual(self.problems(), [])
+        for folder in ("Example", "ExampleTests", "ExampleCore", "StoreKit"):
+            (self.root / "macos" / folder).mkdir(parents=True, exist_ok=True)
+        (self.root / "laching/tools").mkdir(parents=True)
+        (self.root / "laching/tools/xcodegen").symlink_to(TOOLS / "xcodegen")
+        done = subprocess.run(["xcodegen", "dump", "--type", "parsed-json"], cwd=self.root / "macos", capture_output=True,
+                              encoding="utf8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        project = json.loads(done.stdout)
+        app, tests = project["targets"]["Example"], project["targets"]["ExampleTests"]
+        self.assertEqual([d["package"] for d in app["dependencies"]], ["Laching"] * 6 + ["ExampleCore"])
+        self.assertEqual(app["info"]["path"], "Example/Info.plist")
+        self.assertEqual(app["info"]["properties"]["CFBundleName"], "$(APP_DISPLAY_NAME)")
+        self.assertEqual(app["info"]["properties"]["CFBundleShortVersionString"], "1.0")
+        self.assertEqual(app["entitlements"]["path"], "Example/Example.entitlements")
+        self.assertEqual(app["settings"]["base"]["PRODUCT_NAME"], "Example")
+        self.assertEqual(app["settings"]["configs"]["Debug"], {
+            "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon-Dev", "EXCLUDED_SOURCE_FILE_NAMES": "InfoPlist.xcstrings",
+            "APP_DISPLAY_NAME": "Example Dev", "PRODUCT_BUNDLE_IDENTIFIER": "com.example.app.dev"})
+        self.assertEqual(app["settings"]["configs"]["Release"]["CODE_SIGN_STYLE"], "Automatic")
+        self.assertEqual(tests["settings"]["TEST_HOST"], "$(BUILT_PRODUCTS_DIR)/Example.app/Contents/MacOS/Example")
+        self.assertEqual(tests["dependencies"][0]["target"], "Example")
+        scheme = project["schemes"]["Example"]
+        self.assertEqual(scheme["build"]["targets"], {
+            "Example": ["running", "testing", "profiling", "analyzing", "archiving"], "ExampleTests": ["testing"]})
+        self.assertEqual(scheme["build"]["postActions"][0]["settingsTarget"], "Example")
+        self.assertEqual(scheme["test"]["targets"], ["ExampleTests"])
+        self.assertEqual(scheme["run"]["storeKitConfiguration"], "StoreKit/Products.storekit")
+        self.assertEqual(project["settings"]["SWIFT_VERSION"], "6.0")
+        self.assertEqual(project["options"]["bundleIdPrefix"], "com.example")
+        self.assertEqual(project["options"]["deploymentTarget"]["macOS"], "14.0.0")
+        # The products, which the dump leaves out, are the generated project's.
+        (self.root / "out").mkdir()
+        done = subprocess.run(["xcodegen", "generate", "--quiet", "--project", str(self.root / "out")],
+                              cwd=self.root / "macos", capture_output=True, encoding="utf8")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        pbxproj = (self.root / "out/Example.xcodeproj/project.pbxproj").read_text("utf8")
+        self.assertEqual(set(re.findall(r"productName = (\w+);", pbxproj)), {
+            "Example", "ExampleTests", "ExampleCore", "LachingCore", "LachingSystem", "LachingShell", "LachingStore",
+            "LachingCompanion", "LachingCompanionUI", "LachingTesting"})
 
     def test_code_lines(self):
         self.assertEqual(conform.code_lines('"""Doc\nmore\n"""\nimport x\n# c\n\nx.run()\n', ".py"), ["import x", "x.run()"])

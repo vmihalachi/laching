@@ -29,6 +29,7 @@ SHARED = (
 COVERS: dict[str, tuple[str, ...]] = {
     "tools/tests/covering.py": ("test_covering",),
     "tools/tests/example.companion.json": ("test_companion", "test_scripts"),
+    "tools/agents/shared.md": ("test_conform",),
     "tools/avd.py": ("test_screens", "test_scripts"),  # check-layout-android.py
     "tools/bump-apps.sh": ("test_pins",),
     "tools/character.py": ("test_character", "test_scripts"),
@@ -71,8 +72,10 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/windows/screenshots.ps1": ("test_windows", "test_scripts", "test_vm"),
     "tools/windows/check-layout.ps1": ("test_windows", "test_vm"),
     "tools/windows/*": ("test_windows",),
+    "tools/xcodegen/*": ("test_conform",),
+    # The Mac project's example spec, which test_conform has XcodeGen resolve over the template.
+    "tools/README.md": ("test_conform",),
     # Read by no test but EVERY's.
-    "tools/README.md": (),
     "tools/skills/*": (),
     "tools/landing/*": (),  # verify.sh's @laching/landing check tests it
     # The repository's fixture skins, which test_character compiles.
