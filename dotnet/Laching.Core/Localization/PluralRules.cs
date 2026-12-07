@@ -118,11 +118,15 @@ public static partial class ReswName
 
     /// <summary>
     /// The text for a key the strings don't have: English straight from the key (the Mac's catalog keys are the English
-    /// source), with Apple's format specifiers (<c>%lld</c>, <c>%@</c>, positional <c>%2$@</c>, <c>%%</c>) turned into
-    /// .NET placeholders, so nothing ever shows up blank.
+    /// source), so nothing ever shows up blank. A key that takes arguments has Apple's format specifiers (<c>%lld</c>,
+    /// <c>%@</c>, positional <c>%2$@</c>, <c>%%</c>) turned into .NET placeholders and its braces doubled, ready for
+    /// <c>string.Format</c>. A key that takes none comes back as written, braces and <c>%%</c> included: Apple prints
+    /// such a string as it is, and so does the export. Never pass that one through <c>string.Format</c>.
     /// </summary>
     public static string FallbackText(string key)
     {
+        if (!TakesArguments(key))
+            return key;
         var index = 0;
         return Specifier().Replace(
             key.Replace("{", "{{").Replace("}", "}}"),
@@ -130,6 +134,17 @@ public static partial class ReswName
                 : m.Groups[1].Success ? $"{{{int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) - 1}}}"
                 : $"{{{index++}}}"
         );
+    }
+
+    /// <summary>Whether a key has a specifier that takes an argument (<c>%%</c> takes none).</summary>
+    internal static bool TakesArguments(string key)
+    {
+        foreach (var m in Specifier().EnumerateMatches(key))
+        {
+            if (!key.AsSpan(m.Index, m.Length).SequenceEqual("%%"))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Apple format specifiers: <c>%lld</c>, <c>%@</c>, positional <c>%2$@</c> and <c>%%</c>.</summary>

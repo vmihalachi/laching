@@ -128,6 +128,14 @@ public sealed class PluralRulesTests
     }
 
     [Fact]
+    public void TestFallbackTextLeavesAKeyWithoutArgumentsAsWritten()
+    {
+        Assert.Equal("Tap {here} to start", ReswName.FallbackText("Tap {here} to start"));
+        Assert.Equal("100%% of {it}", ReswName.FallbackText("100%% of {it}"));
+        Assert.Equal("{{it}} is 100% of {0}", ReswName.FallbackText("{it} is 100%% of %@"));
+    }
+
+    [Fact]
     public void TestReswNameEscapesLikeL10nPy()
     {
         Assert.Equal("_0043hair_0020_0053quat", ReswName.For("Chair Squat"));

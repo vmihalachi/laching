@@ -44,10 +44,13 @@ public object ResourceNames {
 
     /**
      * The text for a key the strings don't have: English straight from the key (the Mac's catalog keys are the English
-     * source), with Apple's format specifiers (`%lld`, `%@`, positional `%2$@`, `%%`) turned into the `{0}`
-     * placeholders the exported strings use, so nothing ever shows up blank.
+     * source), so nothing ever shows up blank. A key that takes arguments has Apple's format specifiers (`%lld`, `%@`,
+     * positional `%2$@`, `%%`) turned into the `{0}` placeholders the exported strings use and its braces doubled,
+     * ready for [format]. A key that takes none comes back as written, braces and `%%` included: Apple prints such a
+     * string as it is, and so does the export.
      */
     public fun fallbackText(key: String): String {
+        if (specifier.findAll(key).none { it.value != "%%" }) return key
         var index = 0
         return specifier.replace(key.replace("{", "{{").replace("}", "}}")) { m ->
             when {
