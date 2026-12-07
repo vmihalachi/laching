@@ -26,6 +26,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`check-layout-ios.py`](#check-layout-iospy-simpy-and-layoutcheckpy) | The iPhone and iPad app's screens in every language, on cloned Simulators. |
 | [`sim.py`](#check-layout-iospy-simpy-and-layoutcheckpy) | Builds the app for the Simulator, boots, clones and launches it. |
 | [`layoutcheck.py`](#check-layout-iospy-simpy-and-layoutcheckpy) | The report both device checkers end with. |
+| [`stamps.py`](#stampspy) | What each shot was rendered from, so the screenshot tools skip the unchanged ones. |
 | [`screens.py`](#screenspy) | The same screens on the Mac, Windows, iOS and Android, from one manifest. |
 | [`install-dev.sh`, `dev-icon.swift`](#install-devsh-and-dev-iconswift) | The Debug build in `~/Applications`, and its DEV-banded icon. |
 | [`conformance.sh`](#conformancesh) | Regenerates the app's vectors from its Swift core. |
@@ -467,7 +468,9 @@ fontTools).
 Window captures in light and dark (failing on the problems `ScreenshotCapture` reports: content taller than its window,
 a shot not drawn or written; `--only` runs hidden, so the Mac stays usable, with `--front` for key windows; `--skin id`
 wears that skin, owning in the sample store what unlocks it; `--themes dark` shoots one appearance; each window opens
-once and is shot as soon as it has drawn, in light and then in dark).
+once and is shot as soon as it has drawn, in light and then in dark). A language whose last run into the same folder
+had no problems and whose inputs haven't changed since (the built app, its strings, `--only`, `--themes`, `--skin`,
+hidden or front) is skipped after the build, with a line saying so (`stamps.py`); `--force` renders it anyway.
 
 ## `store-screenshots.py`
 
@@ -483,6 +486,8 @@ once and is shot as soon as it has drawn, in light and then in dark).
   `store.microsoft.captioned` laid out as the Mac's with its caption beside the window; refuses a capture larger than
   the canvas or one flat color, as before the window drew).
 
+`--force` captures every Mac language again, even the ones `screenshots.sh` would skip as unchanged.
+
 `screenshots.store.style` `zine` offsets the headline in the accent and frames the window in ink, `cjkFonts` sets a
 language in its own face, with Japanese and Chinese broken between characters, and a caption's `ios`, `windows` or
 `android` object replaces its fields on that platform's canvases (needs Pillow).
@@ -490,7 +495,8 @@ language in its own face, with Japanese and Chinese broken between characters, a
 ## `check-layout.sh`
 
 `screenshots.sh` in every language (or the ones named), side by side and hidden, naming the languages whose windows
-don't fit.
+don't fit. One build serves every language; a language whose last check passed with the same inputs is skipped, and the
+report says which (`--force` checks every one).
 
 ## `check-layout-android.py` and `avd.py`
 
@@ -507,7 +513,9 @@ launch per distinct shot env in screenshot mode with Laching's intent extras (`L
 `LACHING_SCREENS`, `LACHING_LANG`, `LACHING_REGION`), naming the AVD and language of each screen that doesn't fit;
 `--jobs` emulators at a time (`LAYOUT_JOBS`), `--font-scale 2.0` for the largest text, `--posture closed|half-open|open`
 to fold a foldable AVD and `--orientation portrait|landscape` to turn the screen (else the platform's `posture` and
-`orientation`).
+`orientation`). An AVD and language whose last check passed with the same APK and settings is skipped, and an AVD with
+nothing left to check doesn't boot; the APK holds every language's strings, so a changed string checks them all
+(`--force`, or `--cold`, checks every one).
 
 ## `check-layout-ios.py`, `sim.py` and `layoutcheck.py`
 
@@ -515,13 +523,34 @@ The iPhone and iPad app's screens in light and dark (`ScreenshotCapture` on iOS)
 on iPhone SE, the largest iPhone, iPad Pro 13" upright, turned and in a Split View third, and the iPhone Duo closed: one
 launch per language on cloned Simulators side by side (`--jobs`, `LAYOUT_JOBS`; each clone boots once, its template
 made with accessibility on), naming the device and language of each screen that doesn't fit (content taller than the
-screen, text cut short or pushed off it). `--text-size` for Dynamic Type.
+screen, text cut short or pushed off it). `--text-size` for Dynamic Type. A device and language whose last check passed
+with the same build, strings in that language and settings is skipped, and no simulator starts when every one is
+(`--force` checks every one).
 
 `sim.py` (shared with `screens.py`) builds the app for the Simulator into one `build/ios-simulator.noindex` both tools
 use, boots it (a second time only when its defaults weren't already written), clones it (`on_clones`; a killed run's
 clones go at the next run) and launches it with `-AppleLanguages (<lang>)` and `-AppleLocale <region>` (en_US,
 pt_BR…), logging each command with the seconds it took, as `avd.py` does; `layoutcheck.py` is the report both device
 checkers end with.
+
+## `stamps.py`
+
+What each shot was rendered from, so `screenshots.sh` (and through it `check-layout.sh` and `store-screenshots.py`'s
+Mac captures), `check-layout-ios.py` and `check-layout-android.py` skip the shots whose inputs haven't changed. A
+stamp has three parts: the built app without its strings (every file of the `.app` but its `.lproj` folders and code
+signatures, an executable up to its signature, since ad-hoc signing rewrites it when a string changes), the language's
+strings (its `.lproj` folders and the ones it falls back to: its base language's, `Base`'s and the development
+region's) and the run's settings. An APK keeps every language's strings in `resources.arsc`, so its stamp is the whole
+APK, its signature left out. A run is skipped when the last run into the same folder with the same selection (`--only`,
+`--themes`) wrote shots that are all still there, unedited, with the same stamp; only a run without problems is
+recorded. The stamps live in `<mac.dir>/build/stamps/`, one file per output folder, never beside the shots.
+
+An app's own capture script can use it too:
+
+```sh
+python3 laching/tools/stamps.py check OUT APP LANGUAGE [--select KEY] [--setting NAME=VALUE]... [--force]   # 0: skip
+python3 laching/tools/stamps.py record OUT APP LANGUAGE [--select KEY] [--setting NAME=VALUE]... SHOT...   # after a clean run
+```
 
 ## `screens.py`
 

@@ -57,6 +57,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/setup-linux.sh": ("test_scripts", "test_setup_linux"),
     "tools/sim.py": ("test_ci_macos", "test_screens", "test_scripts"),  # ios-destination.py, check-layout-ios.py
     "tools/smoke-release.sh": ("test_ci_macos",),
+    "tools/stamps.py": ("test_stamps", "test_scripts"),  # screenshots.sh, check-layout-ios.py and -android.py
     "tools/store-screenshots.py": ("test_scripts",),
     "tools/store/listing.py": ("test_store", "test_push_microsoft", "test_push_google", "test_l10n_style"),  # l10n-style.py
     "tools/store/*": ("test_store", "test_push_microsoft", "test_push_google"),

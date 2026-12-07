@@ -200,6 +200,48 @@ chmod +x "$app/Fixture"
         self.assertEqual(passing.returncode, 0, passing.stderr)
         self.assertIn("Every window fits in: en it", passing.stdout)
 
+    def test_screenshots_skip_a_language_whose_inputs_have_not_changed(self):
+        self.fake_app({"de": "panel-light.png: the content needs 540 pt of height, the window has 520"})
+        out = self.root / "shots"
+        first = self.run_script("screenshots.sh", str(out), "it")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("it: rendering, no earlier render", first.stdout)
+        again = self.run_script("screenshots.sh", str(out), "it")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertRegex(again.stdout, r"it: skipped, 1 shot\(s\) unchanged since .+ \(--force renders it\)")
+        self.assertNotIn("screenshots in", again.stdout, "the app didn't run")
+        self.assertEqual(self.log.read_text().split(), ["build"] * 2, "the build still runs, and is current")
+        forced = self.run_script("screenshots.sh", "--force", str(out), "it")
+        self.assertIn("it: rendering, --force", forced.stdout)
+        self.assertIn("1 screenshots in", forced.stdout)
+        other = self.run_script("screenshots.sh", "--skin", "auguste", str(out), "it")
+        self.assertIn("it: rendering, the settings changed", other.stdout)
+        (out / "panel-light.png").write_bytes(b"edited")
+        edited = self.run_script("screenshots.sh", "--skin", "auguste", str(out), "it")
+        self.assertIn("it: rendering, panel-light.png changed since its render", edited.stdout)
+        # A run with problems isn't stamped: the next one checks again.
+        failing = self.root / "failing"
+        self.assertEqual(self.run_script("screenshots.sh", str(failing), "de").returncode, 1)
+        failed_again = self.run_script("screenshots.sh", str(failing), "de")
+        self.assertEqual(failed_again.returncode, 1)
+        self.assertIn("de: rendering, no earlier render", failed_again.stdout)
+        self.assertFalse(any(out.glob("*.json")) or any(failing.glob("*.json")), "the stamps live in the work dir")
+        self.assertTrue(any((self.root / "macos" / "build" / "stamps").glob("*.json")))
+
+    def test_check_layout_says_which_languages_it_skipped(self):
+        self.fake_app({"de": "panel-light.png: the content needs 540 pt of height, the window has 520"})
+        self.assertEqual(self.run_script("check-layout.sh").returncode, 1)
+        again = self.run_script("check-layout.sh")
+        self.assertEqual(again.returncode, 1, again.stdout + again.stderr)
+        report = again.stdout.splitlines()
+        self.assertRegex(report[report.index("== en") + 1], r"^  en: skipped, 1 shot\(s\) unchanged since ")
+        self.assertRegex(report[report.index("== it") + 1], r"^  it: skipped, ")
+        self.assertEqual(report[report.index("== de") + 1], "  de: rendering, no earlier render")
+        self.assertIn("Layout problems in: de", again.stderr)
+        forced = self.run_script("check-layout.sh", "--force", "en")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.assertIn("  en: rendering, --force", forced.stdout)
+
     @unittest.skipIf(WINDOWS, "the fake xcrun is a shell script")
     def test_check_layout_ios_runs_the_languages_on_clones_and_names_what_fails(self):
         state = self.root / "simulators.json"
@@ -278,6 +320,20 @@ elif command == "launch":
         self.assertIn("Every screen fits on se in: en", passing.stdout)
         self.assertNotIn("create", self.log.read_text().split(), "the template is made once")
         self.assertIn("run en en_US home -", self.log.read_text())
+
+        self.log.unlink()
+        skipped = self.run_script("check-layout-ios.py", "--app", str(app), "--devices", "se", "--only", "home", "en")
+        self.assertEqual(skipped.returncode, 0, skipped.stderr)
+        self.assertRegex(skipped.stdout + skipped.stderr, r"ios-se en: skipped, 1 shot\(s\) unchanged since ")
+        self.assertFalse(self.log.exists() and "run " in self.log.read_text(), "nothing ran")
+        self.assertFalse(self.log.exists() and "clone" in self.log.read_text().split(), "no simulator started")
+        forced = self.run_script("check-layout-ios.py", "--app", str(app), "--devices", "se", "--only", "home", "--force",
+                                 "en")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.assertIn("run en en_US home -", self.log.read_text())
+        larger = self.run_script("check-layout-ios.py", "--app", str(app), "--devices", "se", "--only", "home",
+                                 "--text-size", "accessibility-large", "en")
+        self.assertIn("ios-se en: rendering, the settings changed", larger.stdout + larger.stderr)
 
     def android_config(self, extra_shot: bool = True) -> None:
         """The fixture app with an Android side: `android/` and a `droid` platform captured on the AVD Pixel_8."""
@@ -436,6 +492,21 @@ while not (state / "killed").exists():
         lines = self.log.read_text().splitlines()
         self.assertIn("-no-snapshot-load -no-snapshot-save", lines[0])
         self.assertIn("save laching-screens", lines)
+
+        # The same check again: the APK and the settings haven't changed, so no emulator boots.
+        self.log.unlink()
+        (state / "killed").unlink()
+        skipped = self.run_script("check-layout-android.py", "--apk", str(apk), "--devices", "Pixel_8", "--only", "today",
+                                  "en", env=env)
+        self.assertEqual(skipped.returncode, 0, skipped.stdout + skipped.stderr)
+        self.assertRegex(skipped.stdout + skipped.stderr, r"android-Pixel_8 en: skipped, 2 shot\(s\) unchanged since ")
+        self.assertFalse(self.log.exists(), "no emulator, no adb")
+        apk.write_bytes(b"another apk")
+        rebuilt = self.run_script("check-layout-android.py", "--apk", str(apk), "--devices", "Pixel_8", "--only", "today",
+                                  "en", env=env)
+        self.assertEqual(rebuilt.returncode, 0, rebuilt.stdout + rebuilt.stderr)
+        self.assertIn("android-Pixel_8 en: rendering, the app changed", rebuilt.stdout + rebuilt.stderr)
+        self.assertIn("start en US screens today", self.log.read_text())
 
     def test_check_layout_android_needs_an_avd(self):
         self.android_config()

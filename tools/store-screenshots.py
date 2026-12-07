@@ -3,7 +3,7 @@
 the App Store's iPhone, iPad and iPhone Duo images, Google Play's or the Microsoft Store's with --canvas.
 
     python3 laching/tools/store-screenshots.py [--canvas mac|iphone|ipad|duo|android-phone|android-tablet|microsoft]
-        [--lang LANG|all]… [--only SHOT[,SHOT]] [--out DIR] [captures-dir]
+        [--lang LANG|all]… [--only SHOT[,SHOT]] [--force] [--out DIR] [captures-dir]
 
 Each language's images land in <store.out>/<language> (<store.out>/<canvas>/<language> for an Android canvas; --out
 DIR for DIR/<language>), named <n>-<shot>-<appearance>.png in upload order: upload them from there. --lang (repeatable,
@@ -11,8 +11,9 @@ default the source language; `all` for every language of the captions) picks the
 given (one language's), else for the Mac the committed captures in screenshots.out for the source language (run
 screenshots.sh first if the windows changed) and, for any other language, the windows its captions need, captured in
 that language first (`screenshots.sh --only … --front --no-build` into build/store-captures/apple/<language>, from one
-build of the app made before the first of them, however many languages follow); for an Android canvas,
-screenshots.out. Needs Pillow (pip3 install pillow).
+build of the app made before the first of them, however many languages follow; a language whose windows that build
+already captured there, from the same strings, isn't captured again, and screenshots.sh says so: --force captures it);
+for an Android canvas, screenshots.out. Needs Pillow (pip3 install pillow).
 
 --only SHOT[,SHOT] re-renders just those images, in every language asked for, and keeps the folder's others: a shot
 is a capture's name (`session-webcam-light`) or a window's, in both appearances (`session-webcam`). Only those windows
@@ -622,12 +623,14 @@ def capture_build() -> list[str]:
     return command
 
 
-def capture(config: companion.Config, command: list[str], language: str, captions: list[dict]) -> Path:
+def capture(config: companion.Config, command: list[str], language: str, captions: list[dict], force: bool = False) -> Path:
     """The Mac windows `captions` show (those --only picks), captured in `language` into build/store-captures/apple
-    from the build capture_build made (`command`: screenshots.sh, run with --no-build)."""
+    from the build capture_build made (`command`: screenshots.sh, run with --no-build, which skips the capture when its
+    stamps match unless `force`)."""
     folder = config.root / "build" / "store-captures" / "apple" / language
     shots = ",".join(dict.fromkeys(caption["shot"] for caption in captions))
-    if subprocess.run([*command, "--only", shots, "--front", "--no-build", str(folder), language]).returncode:
+    forced = ["--force"] if force else []
+    if subprocess.run([*command, "--only", shots, "--front", *forced, "--no-build", str(folder), language]).returncode:
         sys.exit(f"store-screenshots: capturing the {language} windows failed")
     return folder
 
@@ -718,6 +721,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--only", metavar="SHOT[,SHOT]",
                         help="re-render just these images (a capture's name, or a window's for both appearances), keeping"
                              " the folder's others; only their windows are captured")
+    parser.add_argument("--force", action="store_true",
+                        help="mac: capture every language's windows, even those its last capture's stamps match")
     args = parser.parse_args(argv)
     config = companion.load()
     if args.canvas == "microsoft":
@@ -752,7 +757,7 @@ def main(argv: list[str]) -> int:
             shown = for_platform(captions[language], args.canvas)
             built = built or capture_build()
             captures = capture(config, built, language,
-                               [caption for i, caption in enumerate(shown) if picked is None or i in picked])
+                               [caption for i, caption in enumerate(shown) if picked is None or i in picked], args.force)
         elif args.canvas in IOS_CANVASES:
             captures = config.root / "build" / "store-captures" / "ios" / args.canvas / language
         else:
