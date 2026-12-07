@@ -408,12 +408,12 @@
         },
         "google": {
           "type": "object",
-          "description": "Google Play; check.py requires the google.* fields of the listing when it's there, store-screenshots.py knows Play's canvases and push-google.py pushes the listing, graphics and one-time products.",
+          "description": "Google Play; check.py requires the google.* fields of the listing when it's there, store-screenshots.py knows Play's canvases and push-google.py pushes the listing, graphics and one-time products and releases a bundle to a track.",
           "additionalProperties": false,
           "properties": {
             "screenshots": { "type": "string", "description": "<lang>/*.png per language; google/screenshots by default." },
             "screenshotCount": { "type": "integer", "description": "Screenshots (and captions) per language; 8 by default." },
-            "packageName": { "type": "string", "description": "The Android app's package name (its release applicationId), for push-google.py." },
+            "packageName": { "type": "string", "description": "The Android app's package name (its release applicationId), for push-google.py: the app whose listing it pushes and whose bundle it releases." },
             "icon": { "type": "string", "description": "The 512 × 512 app icon, in store.dir; google/icon-512.png by default." },
             "featureGraphic": { "type": "string", "description": "The 1024 × 500 feature graphic, in store.dir; google/feature-graphic.png by default." },
             "phoneScreenshots": { "type": "string", "description": "<lang>/*.png phone screenshots per language, in store.dir; google/phone by default." },
