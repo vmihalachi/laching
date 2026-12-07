@@ -2082,10 +2082,14 @@ class SharedFilesTests(unittest.TestCase):
     tools/ change."""
 
     def test_every_shell_script_parses(self):
-        for script in TOOLS.glob("*.sh"):
+        # In every folder (tools/windows/vm.sh), but the landing package's installed dependencies, which aren't ours.
+        scripts = [script for script in TOOLS.rglob("*.sh") if "node_modules" not in script.relative_to(TOOLS).parts]
+        self.assertIn(TOOLS / "windows" / "vm.sh", scripts)
+        for script in scripts:
+            name = script.relative_to(TOOLS).as_posix()
             result = subprocess.run(["bash", "-n", str(script)], capture_output=True, encoding="utf8")
-            self.assertEqual(result.returncode, 0, f"{script.name}: {result.stderr}")
-            self.assertTrue(os.access(script, os.X_OK), f"{script.name} isn't executable")
+            self.assertEqual(result.returncode, 0, f"{name}: {result.stderr}")
+            self.assertTrue(os.access(script, os.X_OK), f"{name} isn't executable")
 
     def test_every_python_tool_prints_utf8(self):
         # A cp1252 Windows console can't encode the tools' arrows and ellipses: each sets UTF-8 before it prints.
