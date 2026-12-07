@@ -223,10 +223,17 @@ public class ReminderScheduler(
      * range. The scheduler's dates and flags are left as they were. A jittered config draws the intervals from a
      * [RandomSource.copy] of the random source, as Swift draws from a copy, so what happens to the source depends on
      * its copy:
-     * - one whose copy starts at its place (`SplitMix64`, `ScriptedRandom`) is left where it was: planning twice gives
-     *   the same dates, and [tick], run at them with no idle and no busy input, fires them;
+     * - one whose copy starts at its place (`SplitMix64`, `ScriptedRandom`) is left where it was, so planning twice
+     *   gives the same dates;
      * - one whose copy is the source itself ([SystemRandom], the default; `CountingRandom`; a lambda) is drawn from:
      *   a second plan gives other dates, and the intervals [tick] draws later are not the ones the plan drew.
+     *
+     * With the first kind, [tick] fires the planned dates only when it runs at [from] and then every second through
+     * the range with no idle and no busy input (and [from] and any [pausedUntil] fall on whole seconds): it then
+     * draws each interval at the instant the plan did. Run less often, say only at the planned dates, it draws at
+     * other instants and drifts from the plan: a fire date set before quiet or inactive hours is still pending after
+     * them, so the next call fires it and draws the next interval from there, and a null [nextFireDate] is set by the
+     * first call instead of firing.
      *
      * An app that doesn't run between reminders (a phone) schedules them ahead from this, and reports what the system
      * delivered with [reminderDelivered].
