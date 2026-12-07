@@ -99,9 +99,9 @@ jobs:
           exit 1
 
       # For store-screenshots.py's tests and the other image ones, which would skip. The runner's python3 is the
-      # system's (PEP 668), so into the user's site-packages.
+      # system's (PEP 668), so into the user's site-packages. 13 is the oldest screens.py runs with (its PILLOW_MINIMUM).
       - name: Pillow
-        run: python3 -m pip install --user --break-system-packages "Pillow>=11.3"
+        run: python3 -m pip install --user --break-system-packages "Pillow>=13"
 
       - name: Test the tools (tools/tests/run.py)
         run: python3 tools/tests/run.py

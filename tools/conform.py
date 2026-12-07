@@ -26,13 +26,21 @@ conform fails, one line per problem, when the app:
     (the app's own words for a skill go in .agents/notes/<skill>.md);
   - lacks a link Claude Code, Copilot or Junie finds the skills through: .claude/skills/<skill> to
     ../../.agents/skills/<skill> for each skill, and .github/skills and .junie/skills to ../.agents/skills;
-  - has a `store.microsoft` the schema refuses.
+  - has a `store.microsoft` the schema refuses;
+  - has an AGENTS.md that lacks one of Laching's shared sections (tools/agents/shared.md, `{laching}` read as
+    laching.path) between its `<!-- laching: <heading> -->` and `<!-- /laching -->` lines, words one differently,
+    leaves a marker unclosed or keeps a section Laching no longer ships (`companion.py agents` writes them; what is the
+    app's own goes after a closing line);
+  - has an XcodeGen spec (mac.projectSpec) that links LachingCompanion without including
+    `<laching.path>/tools/xcodegen/companion-mac.yml` with relativePaths: false, or includes it and builds no target
+    on its LachingCompanionApp template.
 `conform.allow` in companion.json lists the files that are the app's own on purpose, each with why.
 """
 
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -504,6 +512,209 @@ def store_problems(config: companion.Config) -> list[str]:
     return [f"companion.json: {problem}" for problem in companion.validate(microsoft, part, "store.microsoft")]
 
 
+# MARK: AGENTS.md
+
+AGENTS = "AGENTS.md"
+SHARED = TOOLS / "agents" / "shared.md"
+OPENS = re.compile(r"<!-- laching: (.+?) -->")
+CLOSES = "<!-- /laching -->"
+
+
+def shared_sections(laching: str = "laching") -> dict[str, str]:
+    """tools/agents/shared.md's sections, by heading → the section, its `## ` line first and `{laching}` read as
+    `laching`."""
+    text = re.sub(r"\A<!--.*?-->\n", "", SHARED.read_text("utf8"), flags=re.S).replace("{laching}", laching)
+    return {part.split("\n", 1)[0]: f"## {part.strip()}" for part in re.split(r"(?m)^## ", text)[1:]}
+
+
+def agents_parts(text: str) -> tuple[list[str | tuple[str, str]], list[str]]:
+    """AGENTS.md as its lines, each of Laching's sections one (heading, the section between its markers) instead; and
+    each marker never closed, as a problem."""
+    lines = text.split("\n")
+    parts: list[str | tuple[str, str]] = []
+    unclosed = []
+    at = 0
+    while at < len(lines):
+        opened = OPENS.fullmatch(lines[at].strip())
+        if not opened:
+            parts.append(lines[at])
+            at += 1
+            continue
+        end = at + 1
+        while end < len(lines) and lines[end].strip() != CLOSES and not OPENS.fullmatch(lines[end].strip()):
+            end += 1
+        if end == len(lines) or lines[end].strip() != CLOSES:
+            unclosed.append(f"{AGENTS}: {lines[at].strip()} has no {CLOSES} before the next section of Laching's or "
+                            "the end")
+            parts.append(lines[at])
+            at += 1
+            continue
+        parts.append((opened.group(1), "\n".join(lines[at + 1:end]).strip("\n")))
+        at = end + 1
+    return parts, unclosed
+
+
+def agents_problems(config: companion.Config, files: list[str], allowed: set[str]) -> list[str]:
+    """An app's AGENTS.md holds each of Laching's shared sections, as Laching words them, between its markers."""
+    if AGENTS not in files or AGENTS in allowed or not (config.root / AGENTS).is_file():
+        return []
+    laching = config.get("laching.path", "laching").strip("/")
+    shared = shared_sections(laching)
+    source = f"{laching}/tools/agents/shared.md"
+    command = f"python3 {laching}/tools/companion.py agents"
+    parts, unclosed = agents_parts((config.root / AGENTS).read_text("utf8"))
+    if unclosed:
+        return unclosed
+    held = [part for part in parts if isinstance(part, tuple)]
+    problems = []
+    for name, section in shared.items():
+        found = [body for heading, body in held if heading == name]
+        if not found:
+            problems.append(f'{AGENTS}: lacks Laching\'s section "{name}" ({source}): {command} writes it')
+        elif found[0] != section:
+            problems.append(f'{AGENTS}: Laching\'s section "{name}" differs from {source}: {command} writes it back '
+                            f"(what is the app's own goes after {CLOSES})")
+        if len(found) > 1:
+            problems.append(f'{AGENTS}: holds Laching\'s section "{name}" {len(found)} times: {command} keeps the first')
+    for name in dict.fromkeys(heading for heading, _ in held if heading not in shared):
+        problems.append(f'{AGENTS}: "{name}" is no section of Laching\'s ({source}): {command} removes it')
+    return problems
+
+
+def write_agents(config: companion.Config) -> int:
+    """`companion.py agents`: Laching's shared sections into the app's AGENTS.md. A section between its markers is
+    written over; an unmarked `## <heading>` of the same name becomes the section, the app's old text kept after it to
+    prune; a missing one is appended; one Laching no longer ships is removed. 1, writing nothing, on a marker never
+    closed."""
+    path = config.root / AGENTS
+    if not path.is_file():
+        print(f"agents: no {AGENTS} at the app's root: write one with the app's own sections first", file=sys.stderr)
+        return 1
+    laching = config.get("laching.path", "laching").strip("/")
+    shared = shared_sections(laching)
+    text = path.read_text("utf8")
+    parts, unclosed = agents_parts(text)
+    if unclosed:
+        for problem in unclosed:
+            print(f"agents: {problem}", file=sys.stderr)
+        return 1
+
+    def block(name: str) -> list[str]:
+        return [f"<!-- laching: {name} -->", *shared[name].split("\n"), CLOSES]
+
+    marked = {part[0] for part in parts if isinstance(part, tuple)}
+    done: set[str] = set()
+    adopted, removed = [], []
+    out: list[str] = []
+    for at, part in enumerate(parts):
+        if isinstance(part, tuple):
+            name = part[0]
+            if name in shared and name not in done:
+                out += block(name)
+                done.add(name)
+                continue
+            removed.append(name)
+            following = parts[at + 1] if at + 1 < len(parts) else None
+            if out and out[-1].strip() == "" and (following is None or following == ""):
+                out.pop()
+            continue
+        heading = re.fullmatch(r"##\s+(.+?)\s*", part)
+        if heading and heading.group(1) in shared and heading.group(1) not in marked | done:
+            out += block(heading.group(1))
+            done.add(heading.group(1))
+            adopted.append(heading.group(1))
+            continue
+        out.append(part)
+    added = [name for name in shared if name not in done]
+    for name in added:
+        while out and out[-1].strip() == "":
+            out.pop()
+        out += ["", *block(name)]
+    result = "\n".join(out).rstrip("\n") + "\n"
+    if result == text:
+        print(f"agents: {AGENTS} already holds Laching's sections")
+        return 0
+    path.write_text(result, "utf8")
+    said = [f"{label}: {', '.join(names)}" for label, names in
+            (("added", added), ("in place of the app's own heading, its old text left below to prune", adopted),
+             ("removed", removed)) if names]
+    print(f"agents: wrote Laching's sections into {AGENTS}" + (f" ({'; '.join(said)})" if said else ""))
+    return 0
+
+
+# MARK: the Mac project
+
+TEMPLATE = "tools/xcodegen/companion-mac.yml"
+
+
+def yaml_scalar(value: str) -> str:
+    """A YAML scalar as written on one line: its comment and quotes away."""
+    value = re.sub(r"\s+#.*$", "", value).strip()
+    return value[1:-1] if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"" else value
+
+
+def includes(text: str) -> list[tuple[str, bool]]:
+    """The XcodeGen spec's top-level `include:` entries: (path, relativePaths), the latter true unless set false."""
+    found = re.search(r"(?m)^include:[ \t]*(.*)\n((?:(?:[ \t]+.*|[ \t]*(#.*)?)\n)*)", text + "\n")
+    if not found:
+        return []
+    inline = yaml_scalar(found.group(1))
+    if inline.startswith("["):
+        return [(yaml_scalar(item), True) for item in inline.strip("[]").split(",") if item.strip()]
+    if inline:
+        return [(inline, True)]
+    entries = []
+    items = re.split(r"(?m)^[ \t]*-[ \t]+", found.group(2))[1:]
+    for item in items:
+        item = item.strip()
+        if item.startswith("{"):
+            pairs = [pair.split(":", 1) for pair in item.strip("{}").split(",") if ":" in pair]
+        elif re.match(r"[\w-]+:\s", item + " ") and not re.match(r"['\"]", item):
+            pairs = [line.split(":", 1) for line in item.split("\n") if ":" in line and not line.strip().startswith("#")]
+        else:
+            entries.append((yaml_scalar(item.split("\n", 1)[0]), True))
+            continue
+        keys = {key.strip(): yaml_scalar(value) for key, value in pairs}
+        entries.append((keys.get("path", ""), keys.get("relativePaths", "true").lower() not in ("false", "no")))
+    return entries
+
+
+def project_problems(config: companion.Config, files: list[str], allowed: set[str]) -> list[str]:
+    """An XcodeGen spec that links the companion layer (LachingCompanion) includes Laching's template for the
+    companion Mac app (tools/xcodegen/companion-mac.yml), with the app's paths, and builds a target on it. LachingCompanionUI
+    alone (an iOS target's screenshot run) asks for nothing."""
+    spec_name, mac_dir = config.get("mac.projectSpec"), config.get("mac.dir")
+    if not spec_name or not mac_dir:
+        return []
+    name = posixpath.normpath(f"{mac_dir}/{spec_name}")
+    if name not in files or name in allowed or not (config.root / name).is_file():
+        return []
+    text = (config.root / name).read_text("utf8")
+    laching = config.get("laching.path", "laching").strip("/")
+    want = posixpath.relpath(posixpath.normpath(f"{laching}/{TEMPLATE}"), posixpath.dirname(name) or ".")
+    companion_layer = any(re.search(r"\bLachingCompanion\b", line) and not line.lstrip().startswith("#")
+                          for line in text.splitlines())
+    template = [(path, relative) for path, relative in includes(text)
+                if posixpath.normpath(path).endswith(TEMPLATE)]
+    if not template:
+        if not companion_layer:
+            return []
+        return [f"{name}: links LachingCompanion without Laching's template: include {want} with relativePaths: false "
+                "and build the app on templates: [LachingCompanionApp] (tools/README.md, *The Mac project*)"]
+    problems = []
+    path, relative = template[0]
+    if posixpath.normpath(path) != posixpath.normpath(want):
+        problems.append(f"{name}: includes {path}, not {want} (from mac.dir to laching.path)")
+    if relative:
+        problems.append(f"{name}: includes {path} with paths relative to it: add relativePaths: false, as the "
+                        "template's paths are the app's")
+    builds = re.search(r"(?m)^[ \t]*templates:[ \t]*\[[^\]#\n]*\bLachingCompanionApp\b"
+                       r"|^[ \t]*templates:[ \t]*(#.*)?\n(?:[ \t]*(#.*)?\n)*?[ \t]*-[ \t]*LachingCompanionApp\b", text)
+    if not builds:
+        problems.append(f"{name}: includes Laching's template but builds no target on it: templates: [LachingCompanionApp]")
+    return problems
+
+
 def problems(config: companion.Config) -> list[str]:
     """Every way the app forks or drifts from Laching's tools, one message each."""
     allowed = {entry["path"] for entry in config.get("conform.allow", [])}
@@ -511,7 +722,8 @@ def problems(config: companion.Config) -> list[str]:
     return (wrapper_problems(config, files, allowed) + workflow_problems(config, files)
             + shared_workflow_problems(config, files, allowed) + dispatch_problems(config, files, allowed)
             + hook_problems(config, files, allowed) + skill_problems(config)
-            + skill_link_problems(config, allowed) + store_problems(config))
+            + skill_link_problems(config, allowed) + store_problems(config) + agents_problems(config, files, allowed)
+            + project_problems(config, files, allowed))
 
 
 def check(config: companion.Config) -> int:

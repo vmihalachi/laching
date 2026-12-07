@@ -17,6 +17,8 @@
     python3 laching/tools/companion.py link [LACHING]      # build against a Laching checkout (../laching) until unlink
     python3 laching/tools/companion.py unlink               # back to the pinned release, byte for byte
     python3 laching/tools/companion.py conform              # the app uses Laching's tools, not copies (exit 1 on drift)
+    python3 laching/tools/companion.py agents               # Laching's shared sections into the app's AGENTS.md, as conform
+                                                            # wants them (exit 1 on a section marker never closed)
     python3 laching/tools/companion.py checks               # the app's own verify.sh checks (verify.checks), tab-separated
                                                             # columns: speed, docs, lock (- for none), paths, name, run
     python3 laching/tools/companion.py slow [PATH…]         # the Stop hook's own slow checks hooks.slow asks for after a
@@ -1508,6 +1510,10 @@ def main(argv: list[str]) -> int:
         import conform
 
         return conform.check(config)
+    elif command == "agents" and not rest:
+        import conform
+
+        return conform.write_agents(config)
     elif command == "checks":
         for entry in config.get("verify.checks", []):
             print("	".join(["slow" if entry.get("slow") else "fast", "docs" if entry.get("docs") else "code",

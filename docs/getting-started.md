@@ -127,11 +127,21 @@ What each tool does: [`tools/README.md`](../tools/README.md).
    never copied into the app: `companion.py conform` fails on a copy
    ([*Staying on Laching's tools*](../tools/README.md#staying-on-lachings-tools)).
 
+   The app's `AGENTS.md` takes Laching's shared sections (the shared checkout, Laching as a dependency, planned work,
+   sessions) from [`tools/agents/shared.md`](../tools/agents/shared.md): `python3 laching/tools/companion.py agents`
+   writes them between their markers, and the app's own text goes after each closing line; `conform` fails on one
+   missing or edited.
+
 6. **The app's own files** the tools read: `l10n.rulesFile` (transcreation rules for this app), `l10n.styleDir` (a
    style guide per language, written before the language is translated, and the app's term rules for
    [`l10n-style.py`](../tools/README.md#l10n-stylepy)), the voice config and
    direction (`voice.config`, `voice.direction`), the sounds recipes (`sounds.recipes`), the store captions, the
    character design folder (`characters.design`).
+
+   The Mac project's XcodeGen spec (`mac.projectSpec`) includes Laching's template,
+   `../laching/tools/xcodegen/companion-mac.yml` with `relativePaths: false`, and keeps only what is the app's own:
+   names, bundle IDs, packages, Info.plist keys, team and StoreKit file ([`tools/README.md`, *The Mac
+   project*](../tools/README.md#the-mac-project), which shows a spec; `conform` fails on a companion spec without it).
 
 7. **Android apps.** The Kotlin side (`kotlin/`: `:core`, the pure mirror of `LachingCore` and the store that replays
    the scheduler vectors; `:android`, the app plumbing; `:testing`) is not published to a Maven repository: the app's

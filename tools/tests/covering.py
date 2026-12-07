@@ -30,6 +30,7 @@ SHARED = (
 COVERS: dict[str, tuple[str, ...]] = {
     "tools/tests/covering.py": ("test_covering",),
     "tools/tests/example.companion.json": ("test_companion", "test_scripts"),
+    "tools/agents/shared.md": ("test_conform",),
     "tools/avd.py": ("test_screens", "test_scripts"),  # check-layout-android.py
     "tools/bump-apps.sh": ("test_pins",),
     "tools/character.py": ("test_character", "test_scripts"),
@@ -74,7 +75,10 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/windows/check-layout.ps1": ("test_windows", "test_vm"),
     "tools/windows/assets.py": ("test_windows", "test_hook"),  # test_hook loads it
     "tools/windows/*": ("test_windows",),
-    "tools/README.md": ("test_conform",),  # the hooks block it shows is the one conform asks for
+    "tools/xcodegen/*": ("test_conform",),
+    # The Mac project's example spec, which test_conform has XcodeGen resolve over the template, and the hooks block
+    # it shows, the one conform asks for.
+    "tools/README.md": ("test_conform",),
     # Read by no test but EVERY's (and, for the kit's package.json, test_release).
     "tools/skills/*": (),
     "tools/landing/package.json": ("test_release",),  # copied for release.sh's landing check (test_release.COPIED)
