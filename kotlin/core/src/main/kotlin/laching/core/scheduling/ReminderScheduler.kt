@@ -231,12 +231,21 @@ public class ReminderScheduler(
      * - one whose copy is the source itself ([SystemRandom], the default; `CountingRandom`; a lambda) is drawn from:
      *   a second plan gives other dates, and the intervals [tick] draws later are not the ones the plan drew.
      *
-     * With the first kind, [tick] fires the planned dates only when it runs at [from] and then every second through
-     * the range with no idle and no busy input (and [from] and any [pausedUntil] fall on whole seconds): it then
-     * draws each interval at the instant the plan did. Run less often, say only at the planned dates, it draws at
-     * other instants and drifts from the plan: a fire date set before quiet or inactive hours is still pending after
-     * them, so the next call fires it and draws the next interval from there, and a null [nextFireDate] is set by the
-     * first call instead of firing.
+     * With the first kind, [tick] is guaranteed to fire exactly the planned dates when it runs at [from] and then
+     * every second through the range, with no idle and no busy input and nothing else called or set on the scheduler
+     * meanwhile, and all of these hold (it then draws each interval at the instant the plan did):
+     * - [from], [nextFireDate], [pausedUntil] and [SchedulerConfig.intervalSeconds] are whole seconds. A non-whole
+     *   interval, or a [nextFireDate] between seconds (from [restore], [snoozeFor] or a non-whole
+     *   [SchedulerConfig.afterCallFallbackSeconds]), is fired at the next whole second and the next interval drawn
+     *   from there, so the fired dates fall behind the planned ones.
+     * - [nextFireDate] is null or after [from], and no reminder is held ([isHolding]). One at or before [from] is
+     *   fired by the first call, a reminder at [from] that the plan leaves out.
+     * - With jitter, a [pausedUntil] in the range ends inside the active hours. [tick] draws an interval when a pause
+     *   ends and drops it when the hours aren't active, where the plan draws none, so every later interval differs.
+     *
+     * Run less often, say only at the planned dates, it draws at other instants and drifts from the plan: a fire date
+     * set before quiet or inactive hours is still pending after them, so the next call fires it and draws the next
+     * interval from there, and a null [nextFireDate] is set by the first call instead of firing.
      *
      * An app that doesn't run between reminders (a phone) schedules them ahead from this, and reports what the system
      * delivered with [reminderDelivered].

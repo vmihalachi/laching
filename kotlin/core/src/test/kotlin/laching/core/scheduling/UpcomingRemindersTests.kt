@@ -176,6 +176,27 @@ class UpcomingRemindersTests {
     }
 
     @Test
+    fun `tick run every second fires the planned dates only if a pause ends inside the active hours`() {
+        val (inside, insideClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
+        inside.pauseUntil(monday(11, 10))
+        val afterInside = inside.upcomingReminders(monday(9, 30), monday(16))
+        val pausedTo1110 = listOf(at(11, 51, 36), at(13, 43, 27), at(14, 23, 50), at(15, 12, 31), at(15, 54, 42))
+        assertEquals(pausedTo1110, afterInside)
+        assertEquals(afterInside, tickEverySecond(inside, insideClock, monday(9, 30), monday(16)), "ends inside")
+
+        // tick draws an interval when the pause ends at 12:10 and drops it in the quiet hour; the plan draws none.
+        val (quiet, quietClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
+        quiet.pauseUntil(monday(12, 10))
+        val planned = quiet.upcomingReminders(monday(9, 30), monday(16))
+        assertEquals(listOf(at(13, 41, 36), at(14, 24, 23), at(15, 7, 50), at(15, 48, 13)), planned)
+        assertEquals(
+            listOf(at(13, 42, 47), at(14, 26, 14), at(15, 6, 37), at(15, 55, 18)),
+            tickEverySecond(quiet, quietClock, monday(9, 30), monday(16)),
+            "ends in a quiet hour",
+        )
+    }
+
+    @Test
     fun `tick run only at the planned dates drifts from them`() {
         val (quiet, quietClock) = jitteredAt(monday(9, 30), quietHours = setOf(12))
         val acrossQuiet = quiet.upcomingReminders(monday(9, 30), monday(16))
