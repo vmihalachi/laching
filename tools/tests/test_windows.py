@@ -3,7 +3,8 @@
 builds), assets.py's images from the fixture app's icon, smoke-package.ps1's package check and the PowerShell scripts
 parsing (where PowerShell is installed), companion.targets as MSBuild XML, dotnet-sdk.ps1's answer and the workflows
 that run it, check-sdk.py's answer on a self-hosted runner and the workflows asking it first, the app workflows
-running dotnet in windows.dir, and screenshots.ps1's second attempt of a pass that stopped early, read as text."""
+running dotnet in windows.dir, a Windows step with several dotnet commands running under bash (#332), and
+screenshots.ps1's second attempt of a pass that stopped early, read as text."""
 
 from __future__ import annotations
 
@@ -542,6 +543,31 @@ class DotnetSdkTests(unittest.TestCase):
         for workflow in sorted(workflows.glob("*.yml")):
             with self.subTest(copy=workflow.name):
                 self.assertNotIn("releases-index", workflow.read_text("utf8"))
+
+
+class WindowsStepShellTests(unittest.TestCase):
+    def test_a_step_running_several_dotnet_commands_on_windows_stops_at_the_first_failure(self):
+        # PowerShell, a Windows job's default shell, ends a step with the last native command's exit code only: a
+        # failing dotnet test followed by a passing one left the job green (#332). Bash runs with -e and stops there.
+        found = 0
+        for workflow in sorted((REPO / ".github/workflows").glob("*.yml")):
+            lines = workflow.read_text("utf8").splitlines()
+            if "jobs:" not in lines:
+                continue
+            jobs = [line[2:-1] for line in lines[lines.index("jobs:") + 1:] if re.fullmatch(r"  [\w-]+:", line)]
+            for job in jobs:
+                start = lines.index(f"  {job}:")
+                head = lines[start:lines.index("    steps:", start)]
+                if not any(line.startswith("    runs-on:") and "windows" in line for line in head):
+                    continue
+                default = "bash" if "    defaults:\n      run:\n        shell: bash" in "\n".join(head) else "pwsh"
+                for each in workflow_steps(workflow.name, job):
+                    commands = [line for line in each.get("run", "").splitlines() if line.startswith("dotnet ")]
+                    if len(commands) > 1:
+                        found += 1
+                        with self.subTest(workflow=workflow.name, job=job, step=each.get("name")):
+                            self.assertEqual(each.get("shell", default), "bash")
+        self.assertGreater(found, 0, "dotnet.yml's windows job runs several dotnet commands in a step")
 
 
 @unittest.skipIf(os.name == "nt", NO_SHEBANG)
