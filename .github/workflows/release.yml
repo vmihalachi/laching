@@ -426,7 +426,7 @@ jobs:
 
   # The NuGet push and the GitHub release, after the tag, then the wait until NuGet.org lists what was pushed (up to 15
   # of the job's minutes). When it fails, re-run this job (or npm, then this): the push skips what NuGet has, and the
-  # release's upload replaces its assets.
+  # release keeps the assets it has (an immutable release refuses to replace one) and gets only those it lacks.
   publish:
     needs: [plan, tag, npm]
     if: >-
@@ -542,7 +542,14 @@ jobs:
           if [ -d dotnet/artifacts ]; then assets+=(dotnet/artifacts/*.nupkg); fi
           if [ -d npm ]; then assets+=(npm/*.tgz); fi
           if gh release view "v$LACHING_VERSION" >/dev/null 2>&1; then
-            if [ ${#assets[@]} -gt 0 ]; then gh release upload "v$LACHING_VERSION" "${assets[@]}" --clobber; fi
+            # A re-run: the release is immutable once published, so an asset it has stays (it is what NuGet.org kept:
+            # the push skips a version it has), and only one it lacks is attached.
+            have=$(gh release view "v$LACHING_VERSION" --json assets --jq '.assets[].name')
+            missing=()
+            for asset in "${assets[@]}"; do
+              grep -qxF "$(basename "$asset")" <<< "$have" || missing+=("$asset")
+            done
+            if [ ${#missing[@]} -gt 0 ]; then gh release upload "v$LACHING_VERSION" "${missing[@]}"; fi
           else
             gh release create "v$LACHING_VERSION" "${assets[@]}" --title "v$LACHING_VERSION" --verify-tag \
               --notes-file "$RUNNER_TEMP/notes.md"
