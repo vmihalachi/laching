@@ -1,6 +1,6 @@
 ---
 name: port-to-kotlin
-description: Use when a Swift change in LachingCore (scheduling, random, localization, settings, drawing), LachingStore or LachingTesting's fakes needs its Kotlin twin in kotlin/, when an Android service in kotlin/android changes, or when gradle :core:test fails on a scheduler vector after a Swift change. Covers the three modules, where each twin lives, the naming, the vectors, ktlint and gradle.
+description: Port Swift core, store or test changes to Kotlin, edit Android services or fix scheduler vector failures in Gradle.
 ---
 
 # Port a Swift change to Kotlin

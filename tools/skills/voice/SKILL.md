@@ -1,6 +1,6 @@
 ---
 name: voice
-description: Record, re-record or audition a Laching companion's voices with ElevenLabs (laching/tools/voice.py), see which lines and joke parts are pending a voice, add a voiced language, pick a voice, fix a clip that sounds wrong, or promote a language from testing to shipping. Use after adding or changing a phrase or its translation, or when asked about the character's voice, speech quality, ElevenLabs, voice design or the Voice Library.
+description: After phrase or translation edits, or to check pending lines, design, audition, record or fix ElevenLabs voices and ship voiced languages.
 ---
 
 # The character's voices

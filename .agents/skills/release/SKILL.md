@@ -1,6 +1,6 @@
 ---
 name: release
-description: Use when a Laching release (vX.Y.Z) is wanted, when checking what the next one would be or ship, or when moving the apps to a release. Releases are made on demand by dispatching release.yml (dry_run first); a change never bumps the version or tags. Covers the plan, the `breaking` label, when NuGet and npm ship, the checks, and moving the apps.
+description: Plan or cut an on-demand Laching release, check version and package impact, or move apps to a release. Dry-run first.
 ---
 
 # Releases

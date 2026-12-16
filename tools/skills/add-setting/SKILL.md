@@ -1,6 +1,6 @@
 ---
 name: add-setting
-description: Add or change a user preference in a Laching companion app (a CompanionSettings property or the app's subclass, the Settings window, the cadence config, the settings vector shared with the Windows port). Use when asked to add a setting, option, toggle or preference, or to change a default.
+description: Add or change a companion preference, toggle, setting or default, including cadence and Windows parity.
 ---
 
 # Add a setting

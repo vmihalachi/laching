@@ -1,6 +1,6 @@
 ---
 name: change-tool
-description: Use when adding or changing a tool in tools/ (a Python tool, a shell script, a hook, the store or Windows kit) or a companion.json key it reads. Covers the five places that move together (the tool, tools/tests, tools/README.md, companion.schema.json, tools/tests/covering.py), the no-app-names rule and how the apps get the change.
+description: Add or change a Laching tool, script, hook, store or Windows kit, or a companion.json key it reads.
 ---
 
 # Add or change a tool

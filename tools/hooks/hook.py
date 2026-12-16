@@ -30,8 +30,8 @@
                                hooks.longSessionTokens (130k). A fast run past FAST_SECONDS (150 s) is a problem, not
                                a pass. The reminder asks for a `skipped <check>: <reason>` line per check skipped; each
                                block and what came of it are logged, a skip as an open one in verify.sh's log. Tell the
-                               user of files shell commands changed that no session's edit record claims (never
-                               blocking).
+                               user about changes overlapping shell commands with no edit record or passing
+                               verify.sh run for that revision (never blocking).
   hook.py resume SessionStart (startup|compact|resume): print where this session was, as the agent's context after a
                                compaction: the files it edited, the slow checks it ran, the branch, git status and
                                the recent commits; nothing when the tree is clean and the session has no log. At
@@ -48,6 +48,7 @@ toolArgs and runtime tool names). Exit code 2 blocks the action and shows stderr
 open (Copilot denies on any other non-zero exit, so errors exit 0), including a missing or invalid companion.json; a
 hook that crashes says so to the user in a systemMessage.
 """
+import errno
 import hashlib
 import itertools
 import json
@@ -58,7 +59,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections import namedtuple
+from collections import deque, namedtuple
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -69,11 +70,12 @@ import companion  # noqa: E402
 ROOT = Path(".")
 CONFIG = None
 NAMES: dict = {}
-LINKS: dict = {}  # where a folder companion.json names, or one right inside it, leads out of the root → its name
+LINKS: dict = {}  # where a folder companion.json names, or one below it, leads out of the root → its name
 ALIASES: list = []  # every (where it leads, its name) of those links, two to one place included, for `names`
 GIVEN_ROOT = Path(".")  # the root as given, before links: a path through a linked root is named from it (`guarded`)
 NAMED: set = set()  # the paths in the root companion.json names (`InRoot.path`), for `link_below`
 L10N = ""
+GUARD_FLAGS = re.IGNORECASE if sys.platform == "darwin" or os.name == "nt" else 0
 GUARDED: list = []  # (pattern, why, blocks reads, blocks edits)
 I18N = None
 SLOW: list = []  # (ran-kind, path pattern, reminder)
@@ -119,7 +121,20 @@ class InRoot(companion.Config):
     and raises, which fails the hook open: every guard off, not only that folder's."""
 
     def path(self, dotted, base=None):
-        resolved = super().path(dotted, base)
+        try:
+            resolved = super().path(dotted, base)
+            if resolved is not None:
+                # Since Python 3.13 non-strict resolve leaves loops in the path. stat still reports ELOOP.
+                try:
+                    resolved.stat()
+                except (FileNotFoundError, NotADirectoryError):
+                    pass  # Generated outputs may not exist yet.
+        except RuntimeError as error:
+            deny(f"symlink loop in {dotted} ({self.get(dotted)}): {error}")
+        except OSError as error:
+            if error.errno == errno.ELOOP or getattr(error, "winerror", None) == 1921:
+                deny(f"symlink loop in {dotted} ({self.get(dotted)}): {error}")
+            deny(f"cannot resolve {dotted} ({self.get(dotted)}): {error}")
         if resolved is None or resolved.is_relative_to(self.root):
             if resolved is not None:
                 NAMED.add(resolved)
@@ -135,32 +150,43 @@ class InRoot(companion.Config):
 
 
 def link_below():
-    """Adds to `ALIASES` each symlink right inside a folder companion.json names (a real voices/ whose Voice links to a
-    voices repository beside the app, or to another folder in the checkout), so a file there is guarded by its real path
-    too, and to `LINKS` the ones that lead out of the root. A link to a folder above it (the root, `/`) names nothing:
-    it would name every file. One level, so the hook never walks an app's tree; `in_root` names a file through a deeper
-    link."""
-    for folder in sorted(NAMED):
+    """Index real paths of links up to three levels below named folders. Always finish the first level.
+    Give deeper entries a shared time budget and never descend through a link."""
+    pending = deque((folder, 1) for folder in sorted(NAMED))
+    seen = set()
+    deadline = None
+    while pending:
+        folder, depth = pending.popleft()
+        if folder in seen:
+            continue
+        seen.add(folder)
+        if depth > 1:
+            if deadline is None:
+                deadline = time.monotonic() + 0.025
+            if time.monotonic() >= deadline:
+                return
         try:
-            entries = list(os.scandir(folder)) if folder.is_dir() else []
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if deadline is not None and time.monotonic() >= deadline:
+                        return
+                    try:
+                        if not entry.is_symlink():
+                            if depth < 3 and entry.is_dir(follow_symlinks=False):
+                                pending.append((Path(entry.path), depth + 1))
+                            continue
+                        target = Path(entry.path).resolve()
+                        place = folder.resolve()
+                    except (OSError, RuntimeError):
+                        continue
+                    if target != place and place.is_relative_to(target):  # a link up would name every file
+                        continue
+                    name = Path(entry.path).relative_to(ROOT).as_posix()
+                    if not target.is_relative_to(ROOT):
+                        LINKS.setdefault(target, name)
+                    ALIASES.append((target, name))
         except OSError:
             continue
-        for entry in entries:
-            try:
-                target = Path(entry.path).resolve() if entry.is_symlink() else None
-            except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
-                continue
-            try:
-                place = folder.resolve()
-                above = target is not None and target != place and place.is_relative_to(target)
-            except (OSError, RuntimeError):
-                continue
-            if target is None or above:
-                continue
-            name = (folder / entry.name).relative_to(ROOT).as_posix()
-            if not target.is_relative_to(ROOT):
-                LINKS.setdefault(target, name)
-            ALIASES.append((target, name))
 
 
 def setup(root=None):
@@ -347,6 +373,17 @@ def rel(path):
     return name if name is not None else companion.rel(path, ROOT)
 
 
+def guard_relative(path, folder):
+    """Match the checkout and alias prefixes with the same case rules as the guard patterns."""
+    if path.is_relative_to(folder):
+        return path.relative_to(folder)
+    if GUARD_FLAGS and len(path.parts) >= len(folder.parts):
+        prefix = Path(*path.parts[:len(folder.parts)])
+        if str(prefix).casefold() == str(folder).casefold():
+            return Path(*path.parts[len(folder.parts):])
+    return None
+
+
 def names(path):
     """Every name `path` has in the root: `rel`'s, and one through each link out of the root (`ALIASES`) that leads to
     it, so two links to one place (voices/ and macos/Voice → voices/Voice) can't pick a name no guard matches."""
@@ -355,8 +392,10 @@ def names(path):
         resolved = Path(path).resolve()
     except (OSError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
         return found
-    found += [(Path(name) / resolved.relative_to(target)).as_posix() for target, name in ALIASES
-              if resolved.is_relative_to(target)]
+    for target, name in [(ROOT, "."), *ALIASES]:
+        relative = guard_relative(resolved, target)
+        if relative is not None:
+            found.append((Path(name) / relative).as_posix())
     return found
 
 
@@ -367,11 +406,11 @@ def guarded(path, for_edit):
         given = Path(os.path.normpath(Path(path).absolute()))  # as written, no link followed
     except OSError:  # a relative path from a folder that's gone
         given = Path(path)
-    given = next((given.relative_to(root).as_posix() for root in (ROOT.absolute(), GIVEN_ROOT)
-                  if given.is_absolute() and given.is_relative_to(root)), str(path))
+    given = next((relative.as_posix() for root in (ROOT.absolute(), GIVEN_ROOT)
+                  if (relative := guard_relative(given, root)) is not None), str(path))
     for name in dict.fromkeys((*names(path), given.replace("\\", "/"))):
         for pattern, why, reads, edits in GUARDED:
-            if re.search(pattern, name) and (edits if for_edit else reads):
+            if re.search(pattern, name, GUARD_FLAGS) and (edits if for_edit else reads):
                 return f"{name}: {why}"
     return None
 
@@ -911,7 +950,7 @@ def pre_one(event):
     elif tool == "Grep":
         path = args.get("path", "") + " " + args.get("glob", "")
         wants_context = any(args.get(k) for k in ("-A", "-B", "-C", "context"))
-        if wants_context and any(re.search(p, path.strip()) for p, _, reads, _ in GUARDED if reads):
+        if wants_context and any(re.search(p, path.strip(), GUARD_FLAGS) for p, _, reads, _ in GUARDED if reads):
             deny(f"no context lines on generated files: {L10N}.")
     elif tool == "Bash":
         command = args.get("command", "")
@@ -1050,8 +1089,10 @@ def loop_rounds(words):
 
 
 def state_file(event):
+    """Each checkout has its own sessions. An edit in a sibling worktree cannot claim a write here."""
     session = re.sub(r"[^A-Za-z0-9_-]", "", event.get("session_id") or "default")
     folder = Path(os.environ.get("TMPDIR", "/tmp")) / f"{NAMES.get('NAME', 'companion')}-agent"
+    folder /= hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:16]
     folder.mkdir(parents=True, exist_ok=True)
     return folder / f"{session}.log"
 
@@ -1949,13 +1990,58 @@ def last_reply(event):
     return ""
 
 
+def verified_paths(paths=None):
+    """Newest clean verify.sh start (ns) per path. A fast run cannot cover a file that needs a slow check.
+    Used only for the shell advisory, never to skip a Stop check or clear a failure."""
+    verified, now = {}, time.time_ns()
+    for line in slow_lines():
+        parts = line.split("\t")
+        if len(parts) != 4 or parts[0] != "verified" or parts[2] not in ("0", "1"):
+            continue
+        try:
+            started = int(parts[1])
+        except ValueError:
+            continue
+        if not 0 < started <= now:
+            continue
+        for path in parts[3].split(","):
+            if paths is not None and path not in paths:
+                continue
+            if parts[2] == "1" and any(re.search(pattern, path) for _, pattern, _ in SLOW):
+                continue
+            verified[path] = max(verified.get(path, 0), started)
+    return verified
+
+
+def dirty_files():
+    """NUL-delimited status keeps spaces unquoted. A rename's destination is the new file to check."""
+    try:
+        result = companion.git(ROOT, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", timeout=20)
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return []
+    return [entry[3:] for entry in result.stdout.split("\0")[:5000] if entry] if result.returncode == 0 else []
+
+
+def ignored_paths(paths):
+    """Status already omits ignored outputs. Apply the same rule to command arguments, preserving tracked files."""
+    if not paths:
+        return set()
+    try:
+        result = companion.git(ROOT, "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored",
+                               "--exclude-standard", "--", *paths, timeout=3)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return set()
+    return set(result.stdout.split("\0")) if result.returncode == 0 else set()
+
+
 def bash_changes(event, dry=False):
-    """A line for the user naming the files this session's shell commands changed that no session's edit record claims
-    (the stop checks see only those), or None. A command's span runs from its `bash-start` (the pre hook) to its
+    """Report unaccounted changes overlapping shell activity. Times alone can't establish who wrote a file.
+    A command's span runs from its `bash-start` (the pre hook) to its
     `bash-end` (the post hook, which names the files the command names), and one whose end the hook never heard (it
     failed, or was refused) to the session's next line. One sent to the background runs to the first stop after it
     (its `bash-checked` line), or now, and never past `BACKGROUND_SECONDS`: a file then may be another session's, and
-    the line says so. A file counts when it's in `git status` or named by the command, and its mtime falls in a span.
+    the line says so. A file counts when dirty or named by the overlapping command, unless ignored, edited
+    through a hook or verified since that write.
     Only the spans since the last stop are looked at (a `bash-checked` line), and a file is named once until it changes
     again (`bash-reported`); a `dry` look records neither, so the stop after a blocked one names the files again. It
     reports only: it never blocks a stop."""
@@ -1972,7 +2058,7 @@ def bash_changes(event, dry=False):
             except ValueError:
                 continue
     stops = [stamp for stamp, kind, _ in entries if kind == "bash-checked"]
-    checked, starts, spans, named, reported = 0.0, [], [], [], {}
+    checked, starts, spans, reported = 0.0, [], [], {}
     for index, (stamp, kind, value) in enumerate(entries):
         if kind == "bash-checked":
             checked = stamp
@@ -1991,51 +2077,60 @@ def bash_changes(event, dry=False):
             if start is None:
                 continue
             starts.remove(start)
+            names = {p for p in info.get("paths") or [] if isinstance(p, str)}
             if info.get("background"):
                 until = next((one for one in stops if one >= stamp), now)
-                spans.append((start[0], min(until, start[0] + BACKGROUND_SECONDS), True))
+                spans.append((start[0], min(until, start[0] + BACKGROUND_SECONDS), True, names))
             else:
-                spans.append((start[0], stamp, False))
-            named += [p for p in info.get("paths") or [] if isinstance(p, str)]
+                spans.append((start[0], stamp, False, names))
     for begin, _, index in starts:
-        spans.append((begin, entries[index + 1][0] if index + 1 < len(entries) else now, False))
+        spans.append((begin, entries[index + 1][0] if index + 1 < len(entries) else now, False, set()))
     spans = [span for span in spans if span[1] > checked]
     if not spans:
         return None
-    candidates = [line[3:].split(" -> ")[-1] for line in
-                  git_lines("-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all")[:5000]]
-    changed = {}  # path: whether only a background span holds its change
-    for path in dict.fromkeys(candidates + named):
-        if not path or path.startswith(('"', ".git/")):
+    candidates = dirty_files()
+    dirty = set(candidates)
+    named = set().union(*(span[3] for span in spans)) - dirty
+    changed = {}
+    for path in candidates + sorted(named):
+        if not path or path.startswith(".git/") or any(c in path for c in "\t\r\n"):
             continue
         try:
-            mtime = (ROOT / path).stat().st_mtime
+            stat = (ROOT / path).stat()
         except OSError:
             continue
-        holding = [background for begin, end, background in spans if begin <= mtime <= end]
-        if reported.get(path, -1) < mtime and holding:
-            changed[path] = all(holding)
-    if changed:  # the edits any session of this app recorded since the first span: those files are checked
-        claimed, earliest = set(), min(span[0] for span in spans)
+        holding = [(background, path in names) for begin, end, background, names in spans
+                   if begin <= stat.st_mtime <= end and (path in dirty or path in names)]
+        if reported.get(path, -1) < stat.st_mtime and holding:
+            kind = "named" if any(named_here for _, named_here in holding) else (
+                "background" if all(bg for bg, _ in holding) else "overlap")
+            changed[path] = (kind, stat)
+    for path in ignored_paths(named.intersection(changed)):
+        changed.pop(path, None)
+    if changed:
+        verified = verified_paths(changed)
+        earliest = min(span[0] for span in spans)
         for log in state_file(event).parent.glob("*.log"):
             try:
                 if log.stat().st_mtime >= earliest:
-                    claimed.update(re.findall(r"^[^\t\n]*\tedit\t(.*)$", log.read_text(errors="replace"), re.M))
+                    for stamp, path in re.findall(r"^([0-9]+(?:\.[0-9]+)?)\tedit\t(.*)$", log.read_text(errors="replace"), re.M):
+                        if path in changed and float(stamp) >= changed[path][1].st_mtime:
+                            del changed[path]
             except OSError:
                 continue
-        changed = {path: background for path, background in changed.items() if path not in claimed}
+        changed = {path: kind for path, (kind, stat) in changed.items()
+                   if max(stat.st_mtime_ns, stat.st_ctime_ns) > verified.get(path, 0)}
     if not dry:
         for path in changed:
             record(event, "bash-reported", path)
         record(event, "bash-checked", "")
     said = []
-    for background, text in ((False, "Changed while this session's shell commands ran, not by an edit the hooks "
-                                     "heard of, so no stop check saw it"),
-                             (True, "Changed while a command of this session ran in the background, by it or by "
-                                    "another session, and not by an edit the hooks heard of, so no stop check saw it")):
-        if paths := [path for path, only in changed.items() if only == background]:
-            shown = ", ".join(paths[:10]) + (f" and {len(paths) - 10} more" if len(paths) > 10 else "")
-            said.append(f"{text}: {shown}.")
+    for group, text in (("named", "Files named by a shell command changed during it"),
+                        ("overlap", "Other changes during shell activity may belong to another session"),
+                        ("background", "Changes during a background command may belong to another session")):
+        if paths := [path for path, kind in changed.items() if kind == group]:
+            shown = ", ".join(paths[:4]) + (f" and {len(paths) - 4} more" if len(paths) > 4 else "")
+            said.append(f"{text}. No edit or matching verification recorded for {shown}.")
     return "\n".join(said) or None
 
 

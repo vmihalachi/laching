@@ -42,7 +42,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`store/push-microsoft.py`](#storepush-microsoftpy) | The Microsoft Store through the Partner Center submission API. |
 | [`store/push-google.py`](#storepush-googlepy) | Google Play through the Play Developer API: the listing, and a bundle to a track. |
 | [`landing/`](#landing) | `@laching/landing`, a landing page's plumbing as Vite plugins, on npm. |
-| [`hooks/hook.py`](#hookshookpy) | Agent guardrails. |
+| [`hooks/hook.py`](#hookshookpy) | Guards reads and edits, checks changes and flags unverified shell activity. |
 | [`skills/`](#skills) | The generic agent skills an app links next to its own. |
 | [`agents/shared.md`](#staying-on-lachings-tools) | The sections of an app's `AGENTS.md` that don't depend on the app. |
 | [`xcodegen/companion-mac.yml`](#the-mac-project) | The XcodeGen options, settings and templates of a companion's Mac project. |
@@ -632,6 +632,13 @@ line, naming the schemes that ran, when every run the paths asked for passed; wh
 kind is scoped to that scheme's folder (`xcodebuild-test@<mac.dir>/macOS/`), so the hook still asks for the other
 scheme's and the shared files' tests. `--help`, `--fast` and a check that failed leave none.
 
+A run with no failures or skips also leaves a separate `verified` line for the shell advisory. It records
+the start time in nanoseconds, whether the run was fast, and the paths checked. Ambiguous lists (over 200
+paths or a comma in a path) and staged runs with unstaged tracked changes leave no receipt. The hook ignores
+a receipt if the file changed during or after the run. A fast run cannot cover a path that needs a slow check,
+including an app's own slow `verify.checks` entries.
+These lines never waive a required check or clear an open skip.
+
 A check that was skipped or stopped past its time (`--no-vm`, a busy VM, a missing toolchain, an app check's exit 77,
 `LACHING_CHECK_SECONDS`) leaves a line there too: `skip`, when, the hook's kind for it (else its name), why, and the
 changed paths it covers, comma-separated (none for all of it). It stays open until the check passes over those paths:
@@ -781,9 +788,11 @@ runs write to `screenshots.out` and `windows.screenshots`, never read or edited,
 (the `AppIcon.appiconset` PNGs under `mac.dir`, which the app's icon renderer writes), `windowsAssets` (the images
 `windows/assets.py` writes to `windows.assets.out`) and `gradleWrapper` (`gradlew` and `gradlew.bat` in `android.dir`).
 An app's own `hooks.guards` entry on the same file gives its own reason. Any other file only the app's own script makes
-is a `hooks.guards` entry. A guarded file is guarded by every name it has in the checkout: through a named folder
-that links out of the root, or a link right inside a named folder (unless it leads above the folder), by its real path too; a link
-deeper than that is guarded through the link only. The hook also refuses to load any text file
+is a `hooks.guards` entry. On macOS and Windows the hook matches guard patterns regardless of letter case.
+A symlink loop in a path named by `companion.json` blocks the call and identifies the path. Guards apply through
+a link and by its target for named folders and their immediate links, except links to ancestors. The hook spends
+up to 25 ms checking two more levels of directories for links, without following them into other trees. For links
+beyond that depth or time budget, use the path through the link so the guard can match it. The hook also refuses to load any text file
 over `hooks.bigFileLines` lines (600) whole: a `Read` without `offset`/`limit`, `cat`, or `sed` without a range; the
 refusal names the outline command (`grep -n '^\(func\|class\|...\)'`) to run first. It refuses a foreground shell
 command that only waits: nothing but a `sleep` of `hooks.foregroundSleepSeconds` (30; 0 disables) or longer (its
@@ -872,11 +881,12 @@ notes itself, until the check passes over its files: `hook.py skips` lists them,
 `<check><TAB><reason><TAB><paths>` with the paths comma-separated (none for the whole check), and `hook.py skips --json`
 as a list of `{"check", "reason", "paths", "at"}` (`at` in epoch seconds); both exit 0.
 
-A file a shell command changed is one no edit hook heard of, so the stop checks don't see it. The stop names, to the
-user and never blocking, each file that is in `git status` or that the command names whose modification time falls
-while one of the session's commands ran, unless an edit record of any session of the app claims it; a file is named
-once until it changes again. A command sent to the background counts until the first stop after it, and 30 minutes at
-most: a file changed then may be another session's, and the line says so.
+The nonblocking shell advisory separates files named by the command that overlapped the write from other
+changes in `git status`. Timing alone cannot identify the writer in a shared checkout. Git-ignored outputs,
+edits recorded since the write by any session in this checkout and paths covered by a clean `verify.sh` run
+are omitted. Session logs under `$TMPDIR` are grouped by a hash of the checkout root to separate worktrees.
+Each file is reported once until it changes again. A background command counts until the first stop after
+it, for at most 30 minutes.
 
 Under Copilot's cloud coding agent (`agentStop`, `hook.py cloud-stop`) the stop runs `verify.sh` over the branch's
 changes. A failure blocks the stop, and so does, once, a run that didn't start or finish in 25 minutes: it asks the

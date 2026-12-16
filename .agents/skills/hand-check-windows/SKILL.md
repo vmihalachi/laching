@@ -1,6 +1,6 @@
 ---
 name: hand-check-windows
-description: Use when an issue labelled `hand-check`, or any check a person would do at a Windows machine (Narrator, the keyboard, touch, a notification, an installed package), has to be done from a Mac in the Parallels Windows VM. Covers driving the VM with `vm.sh run`, auditing through UI Automation instead of listening, the traps (flyouts, touch, the notification setting) and what is out of the VM's reach.
+description: Run Windows hand-check issues from a Mac in Parallels, including Narrator, keyboard, touch, notifications and installed apps.
 ---
 
 # Hand checks on Windows, from a Mac

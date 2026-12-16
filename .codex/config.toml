@@ -30,3 +30,12 @@ type = "command"
 command = 'python3 -I "$(git rev-parse --show-toplevel)/.agents/hooks/validate.py" check'
 statusMessage = "Running the checks on the files this session edited"
 timeout = 600
+
+# Report the session's working tree separately from tool checks and indexing.
+[[hooks.SessionStart]]
+matcher = "^(startup|compact|resume)$"
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = 'python3 -I "$(git rev-parse --show-toplevel)/.agents/hooks/validate.py" resume'
+timeout = 10

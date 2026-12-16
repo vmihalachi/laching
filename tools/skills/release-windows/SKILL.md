@@ -1,6 +1,6 @@
 ---
 name: release-windows
-description: Ship a new build of a Laching companion's Windows app to the Microsoft Store (bump the package version, build and smoke-test the x64 and ARM64 Native AOT packages, bundle, Store screenshots and listing, the Partner Center submission, the win-<version> tag). Use when asked to publish, release, upload or resubmit the Windows app, or after a certification failure.
+description: Publish, upload or resubmit companion Windows packages to the Microsoft Store, including certification retries.
 ---
 
 # Release the Windows app (Microsoft Store)

@@ -1,6 +1,6 @@
 ---
 name: add-phrase
-description: Add, change or retire one of the character's lines, two-part jokes or tunes in a Laching companion app (the Swift PhraseBank, tags, weights, flavors, skins and languages, the catalog keys, translations, recordings and the conformance vectors the Windows port replays). Use when asked for new phrases, lines, jokes, greetings, reactions or tunes, or to change when a phrase can play.
+description: Add, change or retire companion phrases, greetings, reactions, jokes or tunes, including playback conditions and languages.
 ---
 
 # Add a phrase

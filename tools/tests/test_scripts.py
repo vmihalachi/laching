@@ -27,7 +27,7 @@ import companion  # noqa: E402
 import fonts  # noqa: E402
 import pillowcheck  # noqa: E402
 from support import (  # noqa: E402
-    BASH, DOTNET_HOST, HERE, NO_SHELL, TOOLS, WINDOWS, FixtureAppTestCase, fixture_app, git, search_path, shell,
+    BASH, DOTNET_HOST, HERE, NO_SHELL, TOOLS, WINDOWS, FixtureAppTestCase, fixture_app, git, results, search_path, shell,
 )
 
 
@@ -41,12 +41,6 @@ def png(path: Path, size: int, rgba=(255, 200, 0, 255)) -> None:
     path.write_bytes(
         b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
         + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
-
-
-def results(result) -> list[str]:
-    """verify.sh's lines, without the `...   <check>, running 0 min 10 s (since 23:55)` it prints for a check still
-    running past LACHING_PROGRESS_SECONDS: how long a check takes depends on the machine's load, its result doesn't."""
-    return [line for line in result.stdout.splitlines() if not line.startswith("...   ")]
 
 
 class ScriptTests(FixtureAppTestCase):
@@ -623,7 +617,7 @@ while not (state / "killed").exists():
         self.assertIn("de: app 3", strings.stdout)
         quiet = self.run_script("verify.sh", "--", "notes.md")
         self.assertEqual(quiet.returncode, 0, quiet.stdout)
-        self.assertEqual(quiet.stdout.strip().splitlines(),
+        self.assertEqual(results(quiet),
                          ["ok    Laching pins agree", "ok    Laching's tools, not copies (companion.py conform)"])
         # Documentation beside the vectors leaves the app checks alone; the store listing's text is checked.
         docs = self.run_script("verify.sh", "--fast", "--", "conformance/README.md", "store-listing/en.md")
@@ -667,7 +661,7 @@ while not (state / "killed").exists():
         self.assertEqual((self.root / "slow.txt").read_text().strip(), "ran", "run from the app's root")
 
     def test_verify_checks_the_translations_style_with_style_guides(self):
-        ran = lambda result: [line for line in result.stdout.splitlines() if "l10n-style" in line]
+        ran = lambda result: [line for line in results(result) if "l10n-style" in line]
         listing = self.run_script("verify.sh", "--fast", "--", "store-listing/de.md")
         self.assertEqual(ran(listing), [], "no l10n.styleDir: nothing to check the text against")
         self.assertEqual(ran(self.run_script("verify.sh", "--all", "--fast")), [], "nor with --all")
@@ -698,7 +692,7 @@ while not (state / "killed").exists():
     def test_verify_all_skips_what_the_app_lacks(self):
         for tool in ("xcrun", "xcodegen", "dotnet"):
             self.fake(tool, "exit 0\n")
-        store_line = lambda result: [line for line in result.stdout.splitlines() if "store listing" in line]
+        store_line = lambda result: [line for line in results(result) if "store listing" in line]
         self.assertEqual(store_line(self.run_script("verify.sh", "--all", "--fast")), ["ok    store listing (store/check.py)"])
         (self.root / "store-listing" / "en.md").unlink()
         self.assertEqual(
@@ -753,7 +747,7 @@ while not (state / "killed").exists():
         self.assertEqual([line for line in results(result) if "--check" in line], ["ok    slow.py --check"])
 
     def test_verify_compares_only_the_files_an_export_writes(self):
-        ran = lambda: [line for line in self.run_script("verify.sh", "--fast", "--", "companion.json").stdout.splitlines()
+        ran = lambda: [line for line in results(self.run_script("verify.sh", "--fast", "--", "companion.json"))
                        if "match the catalog" in line]
         self.assertEqual(self.run_script("l10n.py", "export-windows").returncode, 0)
         strings = self.root / "windows" / "Fixture.App" / "Strings"
@@ -873,7 +867,7 @@ esac
             result = self.run_script("verify.sh", *args, env={"LACHING_VERIFY_SERIAL": "", **env})
             self.assertNotIn("FAIL  xcodebuild", result.stdout, result.stderr)
             calls = self.log.read_text("utf8") if self.log.exists() else ""
-            return [line for line in result.stdout.splitlines() if "xcodebuild test" in line], calls
+            return [line for line in results(result) if "xcodebuild test" in line], calls
 
         # Without an iOS scheme there is one test run, whatever the folder.
         lines, calls = ran("--", "macos/iOS/Today.swift")
@@ -986,7 +980,7 @@ esac
         # What git exports to a pre-commit hook in a linked worktree: absolute paths into the app's repository.
         hook = {"GIT_DIR": str(self.root / ".git"), "GIT_INDEX_FILE": str(self.root / ".git" / "index")}
         result = self.run_script("verify.sh", "--fast", "--", "notes.md", env=hook)
-        self.assertEqual(result.stdout.strip().splitlines(),
+        self.assertEqual(results(result),
                          ["ok    Laching pins agree", "ok    Laching's tools, not copies (companion.py conform)"],
                          result.stdout + result.stderr)
 

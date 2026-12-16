@@ -1,6 +1,6 @@
 ---
 name: port-to-csharp
-description: Use when a Swift change in Sources/ needs its C# twin in dotnet/, or when dotnet test fails on a conformance vector after a Swift change. Covers the file-for-file mapping, naming, JSON and AOT rules the port must follow.
+description: Mirror Swift changes from Sources/ in dotnet/ or diagnose C# conformance failures after Swift edits.
 ---
 
 # Port a Swift change to C#

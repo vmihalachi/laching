@@ -1,6 +1,6 @@
 ---
 name: conformance
-description: Change behavior that a Laching companion app's conformance vectors pin — its phrase bank, picker cases, quiet timelines, settings, character poses or plural rules — or fix a stale-vector failure in the app's ConformanceTests or the Windows `dotnet test`.
+description: Change vector-pinned companion behavior (bank, picker, quiet periods, settings, poses, plurals) or fix stale Swift or Windows replays.
 ---
 
 # Changing vector-tested behavior

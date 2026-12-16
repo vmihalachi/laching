@@ -1,6 +1,6 @@
 ---
 name: release-mac
-description: Ship a new build of a Laching companion's Mac app to App Store Connect (bump CFBundleVersion, verify, archive, upload, What's New and the listing through push.py, the TestFlight check, submit, tag). Use when asked to publish, release, upload or submit a new macOS version or build, including a new build for a version already in review.
+description: Upload, publish or submit a companion macOS build in App Store Connect, including replacements during review.
 ---
 
 # Release the Mac app (App Store)
