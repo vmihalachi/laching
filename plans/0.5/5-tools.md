@@ -8,7 +8,7 @@
 - `README.md` here; `tools/character.py` (from sequence 2); `scripts/verify.sh`; `.agents/skills/*/SKILL.md` (the house style).
 - From sunnysays: `macos/scripts/{l10n,phrases,voice,synth-sounds,fonts,store-screenshots}.py`, `macos/scripts/test_{l10n,voice}.py`,
   `macos/scripts/{screenshots,store-screenshots,install-dev,conformance}.sh`, `macos/scripts/dev-icon.swift`, `scripts/{verify,setup-linux}.sh`,
-  `.claude/hooks/{hook,test_hook}.py`, `.claude/settings.json`, `.codex/config.toml`, `.github/hooks/sunnysays.json`, `.agents/skills/*/SKILL.md`,
+  `.agents/hooks/{hook,test_hook}.py`, `.codex/config.toml`, `.github/hooks/sunnysays.json`, `.agents/skills/*/SKILL.md`,
   `.github/review-checklist.md`, `macos/scripts/voice-config.json` (structure only). `../pagliacci/companion.json` (the second instance).
   Never the `.xcstrings`, `.resw`, voices manifest or `conformance/*` files.
 

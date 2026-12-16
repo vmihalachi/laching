@@ -221,8 +221,7 @@ def from_root(path: object, root: Path) -> str:
 
 def open_skips(root: Path) -> list[dict] | None:
     """The hook's open skips, each {"check", "reason", "paths", "at"}; None when it prints no such list."""
-    # The hook finds the app from $CLAUDE_PROJECT_DIR first, which a session may have set to another checkout.
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(root), "COMPANION_ROOT": str(root)}
+    env = {**os.environ, "COMPANION_ROOT": str(root)}
     result = subprocess.run([sys.executable, str(HOOK), "skips", "--json"], cwd=root, stdin=subprocess.DEVNULL,
                             capture_output=True, encoding="utf8", env=env)
     try:

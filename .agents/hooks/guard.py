@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for Claude Code, Codex and Copilot: refuses to read a big or generated file whole, so the agent
+"""PreToolUse guard Code, Codex and Copilot: refuses to read a big or generated file whole, so the agent
 reads the outline and then a range instead (agent-setup/README.md, *Token budget*). Fails open on any error.
 
-A repository keeps a copy at .claude/hooks/guard.py (scaffold.sh adds it) and edits only GENERATED and BIG_LINES.
-Wired three times with the same command, `python3 .claude/hooks/guard.py`:
-  .claude/settings.json      PreToolUse, matcher "Read|Bash"          (Claude Code and the Copilot CLI)
+A repository keeps a copy at .agents/hooks/guard.py (scaffold.sh adds it) and edits only GENERATED and BIG_LINES.
+Wired twice with the same command, `python3 .agents/hooks/guard.py`:
   .codex/config.toml         [[hooks.PreToolUse]] matcher = "^Bash$"  (Codex reads files with its shell)
   .github/hooks/<repo>.json  preToolUse                               (the Copilot coding agent)
 Copilot's camelCase preToolUse sends `toolName` with its own tool names (`view`, `str_replace_editor`, `bash`,
-`powershell`) and `toolArgs`; the PascalCase event sends Claude Code's (`Read`, `Edit`, `Bash`). Both are judged here.
-Exit code 2 blocks the call in Claude Code and Codex; the JSON line blocks it in Copilot.
+`powershell`) and `toolArgs`; the PascalCase event sends the standard names (`Read`, `Edit`, `Bash`). Both are judged here.
+Exit code 2 blocks the call in Codex; the JSON line blocks it in Copilot.
 """
 import json
 import re
@@ -24,7 +23,7 @@ GENERATED = [  # regexes on the path: generated files read by grep or a range wh
 ]
 OUTLINE = r"grep -n '^\(func\|class\|struct\|extension\|public\|##\)'"
 WHOLE = re.compile(r"(^|[|;&(]\s*|\s)(cat|less|more|bat|nl|view)\b")  # readers that print a file whole
-READERS = {"read", "view"}  # Claude Code's Read, Copilot's view
+READERS = {"read", "view"}  # Read, Copilot's view
 EDITORS = {"str_replace_editor", "edit"}  # Copilot's str_replace_editor (`Edit` under PascalCase) reads with command "view"
 SHELLS = {"bash", "shell", "powershell"}  # Copilot's bash and powershell (both `Bash` under PascalCase), Codex's shell
 # PowerShell's readers (`cat` is one too), only as the command of a step: `type` is also a word to grep for.
@@ -34,9 +33,9 @@ SED_RANGE = re.compile(r"(\d+|/[^/]*/)\s*,\s*(\d+|\$|\+\d+|/[^/]*/)\s*[pP](?!\w)
 
 
 def deny(reason):
-    reason = f"Blocked by .claude/hooks/guard.py: {reason}"
+    reason = f"Blocked by .agents/hooks/guard.py: {reason}"
     print(json.dumps({"permissionDecision": "deny", "permissionDecisionReason": reason}))  # Copilot
-    print(reason, file=sys.stderr)  # Claude Code and Codex show stderr with exit 2
+    print(reason, file=sys.stderr)  # Codex shows stderr with exit 2
     sys.exit(2)
 
 
@@ -67,7 +66,7 @@ def whole(args, lines):
     """True when a read of a file of `lines` lines names no range, or one that is the whole file. Copilot's view_range
     is [first, last] counted from 1: without `last`, or with -1, it runs to the end of the file. A shape this guard
     does not know is a range (fail open)."""
-    if args.get("limit") or args.get("offset"):  # Claude Code's Read
+    if args.get("limit") or args.get("offset"):  # Read
         return False
     view_range = args.get("view_range")
     if view_range is None and "view_range[0]" in args and "view_range[1]" in args:  # the flat keys, a range only as a pair

@@ -1,28 +1,24 @@
 #!/usr/bin/env bash
-# Prepares a fresh Linux container (Claude Code on the web, Copilot's coding agent, a dev container) to run what a
+# Prepares a fresh Linux container (Copilot's coding agent, a dev container) to run what a
 # companion app can run off a Mac: the Windows Core tests (`dotnet test`), C# formatting, the Kotlin core tests and
 # ktlint, the l10n and voice checks and the landing build. Names come from companion.json. Idempotent and quiet when
 # everything is already there.
 #
 #   laching/tools/setup-linux.sh        (the app's scripts/setup-linux.sh checks the submodule out and execs it)
 #
-# Claude Code runs it at session start in cloud sessions (CLAUDE_CODE_REMOTE=true, .claude/settings.json), and the
-# app's copilot-setup-steps.yml as a step, after actions/setup-node for Node 24. It never touches an existing landing
+# Copilot runs this as a step after actions/setup-node for Node 24. It never touches an existing landing
 # node_modules, so it's safe in a shared checkout.
 set -uo pipefail
 TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 has() { command -v "$1" >/dev/null 2>&1; }
-# Hands a variable or a PATH entry on to what runs next: the rest of a Claude Code session (SessionStart hooks get
-# CLAUDE_ENV_FILE) or the later steps of a GitHub Actions job, such as Copilot's setup (GITHUB_ENV, GITHUB_PATH).
+# Pass these settings to later steps in the same GitHub Actions job.
 hand_on() {
   export "$1=$2"
-  [ -n "${CLAUDE_ENV_FILE:-}" ] && echo "export $1=\"$2\"" >>"$CLAUDE_ENV_FILE"
   [ -n "${GITHUB_ENV:-}" ] && echo "$1=$2" >>"$GITHUB_ENV"
   return 0
 }
 add_path() {
   case ":$PATH:" in *":$1:"*) ;; *) export PATH="$1:$PATH" ;; esac
-  [ -n "${CLAUDE_ENV_FILE:-}" ] && echo "export PATH=\"$1:\$PATH\"" >>"$CLAUDE_ENV_FILE"
   [ -n "${GITHUB_PATH:-}" ] && echo "$1" >>"$GITHUB_PATH"
   return 0
 }

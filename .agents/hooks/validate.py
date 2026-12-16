@@ -2,11 +2,8 @@
 """Record what a session edits, check it before the session ends, and say where the session was when it starts,
 resumes or is compacted.
 
-scaffold.sh installs this file as <repo>/.claude/hooks/validate.py and wires it three times:
+scaffold.sh installs this file as <repo>/.agents/hooks/validate.py and wires it twice:
 
-  .claude/settings.json       Claude Code: PostToolUse on Edit|Write|MultiEdit -> record,
-                              Stop -> check, SessionStart on compact|resume -> resume (Claude only;
-                              Laching's own settings add startup)
   .codex/config.toml          Codex: PostToolUse on apply_patch -> record, Stop -> check
   .github/hooks/<repo>.json   Copilot: postToolUse -> record, agentStop -> check
 
@@ -41,7 +38,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]  # <root>/.claude/hooks/validate.py
+ROOT = HERE.parents[1]  # <root>/.agents/hooks/validate.py
 PATCHED = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.M)
 TAIL = 40
 KEEP_DAYS = 7
@@ -136,7 +133,7 @@ def record(event, cfg, state, session):
 
 
 def report(event, message, block):
-    message = f"Stop hook ({ROOT.name}/.claude/hooks/validate.py): {message}"
+    message = f"Stop hook ({ROOT.name}/.agents/hooks/validate.py): {message}"
     if block and not event.get("stop_hook_active"):
         print(json.dumps({"decision": "block", "reason": message}))
     else:

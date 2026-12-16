@@ -244,7 +244,7 @@ const WORDS = SITE
         : t("The recording sounds wrong: a word, the tone, a glitch (R)"),
       copy: t("Copy notes"), send: t("Send notes"), sent: t("Copied. Send it to whoever shared this page with you.") }
   : { retake: "Retake", retakeTip: v => `Re-record the ${v ? `${v} ` : ""}take (R)`, text: "Text", textTip: `The ${DATA.languageName} should change (T)`,
-      copy: "Copy notes for Claude", send: "Copy notes", sent: "Copied. Paste it to Claude." };
+      copy: "Copy notes", send: "Copy notes", sent: "Copied." };
 const [UP, DOWN] = DATA.reactions || [];  // as the notes say them
 const [UP_LABEL, DOWN_LABEL] = DATA.reactionLabels || DATA.reactions || [];  // as the buttons do
 const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -327,7 +327,7 @@ const canShare = SITE && !!navigator.share;
 $("#copy").innerHTML = `${ICON.copy}<span>${WORDS.copy}</span>`;
 $("#send").innerHTML = `${canShare ? ICON.share : ICON.copy}<span>${WORDS.send}</span>`;
 $("#toggle").insertAdjacentHTML("beforeend", ICON.chevron);
-$("#summary").placeholder = SITE ? t("Flag what sounds off or reads wrong; your notes collect here.") : "Flag what sounds off; your notes for Claude collect here.";
+$("#summary").placeholder = SITE ? t("Flag what sounds off or reads wrong; your notes collect here.") : "Flag what sounds off; your notes collect here.";
 if (SITE) {
   $("#notice").textContent = DATA.notice; $("#notice").hidden = false;
   $("#name-field").hidden = false;
@@ -483,7 +483,7 @@ function ending(count, pages) {
   const left = DATA.rows.filter(unheard).length;
   end.innerHTML = left
     ? `<strong>${t("That's the last line.")}</strong><p>${t("{n} lines are still unheard.", { n: left }, "{n} line is still unheard.")}</p><button id="end-todo">${t("Show only those")}</button>`
-    : `<strong>${t("You've heard every line. Thank you!")}</strong><p>${SITE ? t("Send your notes back to whoever shared this page, even if nothing was wrong.") : "Copy the notes for Claude."}</p><button class="primary" id="end-send">${WORDS.send}</button>`;
+    : `<strong>${t("You've heard every line. Thank you!")}</strong><p>${SITE ? t("Send your notes back to whoever shared this page, even if nothing was wrong.") : "Copy the notes."}</p><button class="primary" id="end-send">${WORDS.send}</button>`;
   if (left) $("#end-todo").onclick = () => setFilter("todo");
   else $("#end-send").onclick = send;
 }
@@ -529,7 +529,7 @@ function progress() {
   $("#count").textContent = text; $("#heard").textContent = text;
 }
 
-// The notes, in the shape the owner pastes to Claude.
+// The notes, in the shape the owner pastes back.
 function summarize() {
   const retakes = {}, texts = [], notes = [], up = [], down = [];
   for (const r of DATA.rows) {

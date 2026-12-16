@@ -83,10 +83,10 @@ kotlin_android='^kotlin/android/src/'  # :core and :testing don't depend on :and
 # READMEs, the version files, the build files and every project under dotnet/ and web/src/ (the tests' too) what it
 # reads (or copies); fixture-art.sh is what the fixture art check runs. Every workflow is what test_windows reads (no
 # copy of the SDK check; the Windows workflows it runs or reads further, release.yml among them), macos-app.yml what
-# test_ci_macos reads too, laching.json what test_conform reads, .claude/hooks/validate.py what test_hook loads, and
+# test_ci_macos reads too, laching.json what test_conform reads, .agents/hooks/validate.py what test_hook loads, and
 # .githooks/ what test_githooks commits through. tools.yml's paths list the same files, and test_covering reads both.
 tools='^tools/|^Tests/Fixtures/|^scripts/(release|verify|fixture-art)\.sh$|^\.github/workflows/[^/]+\.yml$'
-tools+='|^\.github/hooks/laching\.json$|^\.githooks/|^\.claude/hooks/validate\.py$'
+tools+='|^\.github/hooks/laching\.json$|^\.githooks/|^\.agents/hooks/validate\.py$'
 tools+='|^(dotnet|web)/(README\.md|Directory\.Build\.(targets|props))$|^web/Directory\.Packages\.props$'
 tools+='|^(dotnet|web/src)/[^/]+/[^/]+\.csproj$'
 tools+='|^Sources/LachingCore/Laching\.swift$|^kotlin/gradle\.properties$|^README\.md$|^site/index\.html$'

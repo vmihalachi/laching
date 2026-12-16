@@ -8,8 +8,6 @@ bin/
 obj/
 artifacts/
 __pycache__/
-.claude/settings.local.json
-.claude/worktrees/
 .impeccable/
 TestResults/
 *.nupkg

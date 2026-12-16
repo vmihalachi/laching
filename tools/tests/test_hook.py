@@ -21,7 +21,7 @@ from unittest import mock
 from support import BASH, NO_SHELL, REPO, TOOLS, WINDOWS, FixtureAppTestCase, companion, git, search_path, shell
 
 HOOK = TOOLS / "hooks" / "hook.py"
-VALIDATE = REPO / ".claude" / "hooks" / "validate.py"  # Laching's own Stop hook, beside the apps' hook.py
+VALIDATE = REPO / ".agents" / "hooks" / "validate.py"  # Laching's own Stop hook, beside the apps' hook.py
 
 
 def load(path):
@@ -52,7 +52,7 @@ class HookTestCase(FixtureAppTestCase):
 
     def run_hook(self, mode, event, payload=None, **overrides):
         """The hook as an agent runs it; `overrides` set environment variables, a None one unsets it."""
-        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.root), "TMPDIR": self.tmp, **overrides}
+        env = {**os.environ, "COMPANION_ROOT": str(self.root), "TMPDIR": self.tmp, **overrides}
         env = {key: value for key, value in env.items() if value is not None}
         return subprocess.run([sys.executable, str(HOOK), mode], input=payload if payload is not None else json.dumps(event),
                               encoding="utf8", capture_output=True, env=env, timeout=60)
@@ -99,7 +99,7 @@ class PreToolUse(HookTestCase):
         self.assertTrue(self.blocked("Edit", file_path=str(root / "design/locked.txt")), "hooks.guardedExtra")
 
     def test_root_through_a_symlink(self):
-        """$CLAUDE_PROJECT_DIR through a symlink (macOS's /tmp is /private/tmp, or a symlinked checkout) still guards:
+        """$COMPANION_ROOT through a symlink (macOS's /tmp is /private/tmp, or a symlinked checkout) still guards:
         the root must match the resolved paths companion.json's keys give, or the hook fails open."""
         link = Path(self.tmp) / "linked-app"
         try:
@@ -109,7 +109,7 @@ class PreToolUse(HookTestCase):
         xcstrings = "macos/Fixture/Resources/Localizable.xcstrings"
         for path in (link / xcstrings, self.root / xcstrings):
             done = self.run_hook("pre", {"session_id": "t", "tool_name": "Edit", "tool_input": {"file_path": str(path)}},
-                                 CLAUDE_PROJECT_DIR=str(link))
+                                 COMPANION_ROOT=str(link))
             self.assertEqual(done.returncode, 2, done.stderr)
             self.assertIn("String Catalog", done.stderr)
 
@@ -404,8 +404,8 @@ class PreToolUse(HookTestCase):
         self.assertIn("\tedit\tnotes.md", log.read_text("utf8"), "recorded under sessionId")
 
     def test_copilot_pascal_case_events_take_the_runtimes_names_too(self):
-        """Copilot documents Claude's tool names for `PreToolUse` only: a PascalCase event with the runtime's own (`edit`,
-        `create`, `bash`) guards and records as Claude's do, and an Edit that carries a patch records each file in it."""
+        """Copilot documents standard tool names for `PreToolUse` only: a PascalCase event with the runtime's own (`edit`,
+        `create`, `bash`) guards and records like other tools, and an Edit that carries a patch records each file in it."""
         phrases = str(self.root / "conformance/phrases.json")
         self.assertTrue(self.blocked("edit", path=phrases, old_str="a", new_str="b"))
         self.assertTrue(self.blocked("create", path=phrases, file_text="{}"))
@@ -1831,7 +1831,7 @@ class ShellScripts(unittest.TestCase):
             with mock.patch.object(companion.shutil, "which", return_value=None):
                 self.assertIsNone(companion.git_bash())
 
-    @unittest.skipUnless(VALIDATE.is_file(), "no .claude/hooks/validate.py in this checkout")
+    @unittest.skipUnless(VALIDATE.is_file(), "no .agents/hooks/validate.py in this checkout")
     def test_laching_s_validate_hook_runs_a_shell_script_check_through_bash_on_windows(self):
         validate = load(VALIDATE)
         script = str(REPO / "scripts" / "verify.sh")
@@ -2386,8 +2386,7 @@ class LoudSkips(HookTestCase):
         self.assertEqual(self.open_skips(), [], "a pass over the same files closes it")
 
     def test_the_fast_runs_time_leaves_the_stop_room_under_its_timeout(self):
-        import conform
-        timeout = next(seconds for event, _, _, seconds in conform.HOOKS if event == "Stop")
+        timeout = 180  # Stop budget in the companion apps’ .codex/config.toml
         self.assertLessEqual(self.hook.FAST_SECONDS + self.hook.STATE_SECONDS + self.hook.KILL_SECONDS + 5, timeout)
 
     def test_a_stop_without_bash_is_an_open_skip_of_the_fast_checks(self):
@@ -2423,7 +2422,7 @@ class LoudSkips(HookTestCase):
                             "skip\t106\tconformance\tno Xcode\tcore/a.swift\n"
                             "skip\t107\tconformance\tstopped after 900 s\tcore/b.swift\n"
                             "skip\t108\tverify.sh --fast\tdidn't finish in 170 s\t\n", "utf8")
-        env = {key: value for key, value in os.environ.items() if key != "CLAUDE_PROJECT_DIR"}
+        env = {key: value for key, value in os.environ.items() if key != "COMPANION_ROOT"}
         done = subprocess.run([sys.executable, str(HOOK), "skips"], cwd=self.root, env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, encoding="utf8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)

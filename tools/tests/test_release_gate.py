@@ -28,8 +28,7 @@ spec.loader.exec_module(release_gate)
 # fails open: exit 0, no output). It leaves the folders it was told the app is in, in env.json.
 FAKE_HOOK = """import json, os, pathlib, sys
 here = pathlib.Path(__file__).parent
-here.joinpath("env.json").write_text(json.dumps({key: os.environ.get(key)
-                                                 for key in ("CLAUDE_PROJECT_DIR", "COMPANION_ROOT")}))
+here.joinpath("env.json").write_text(json.dumps({"COMPANION_ROOT": os.environ.get("COMPANION_ROOT")}))
 if sys.argv[1:] == ["skips", "--json"] and here.joinpath("skips.json").is_file():
     sys.stdout.write(here.joinpath("skips.json").read_text("utf8"))
 """
@@ -474,12 +473,11 @@ class ReleaseGateTests(FixtureAppTestCase):
         self.assertIn("run it until it passes", out)
 
     def test_the_hook_is_asked_about_this_app_whatever_the_session_is_in(self):
-        self.runs = [self.run_(36)]
-        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.root.parent / "another-app")}):
-            self.assertEqual(self.gate("mac")[0], 0)
+        (self.hook.parent / "skips.json").write_text("[]", "utf8")
+        with mock.patch.dict(os.environ, {"COMPANION_ROOT": str(self.root.parent / "another-app")}):
+            self.assertEqual(release_gate.open_skips(self.root), [])
         seen = json.loads((self.hook.parent / "env.json").read_text("utf8"))
-        self.assertEqual(seen, {"CLAUDE_PROJECT_DIR": str(self.root), "COMPANION_ROOT": str(self.root)},
-                         "hook.py reads $CLAUDE_PROJECT_DIR before $COMPANION_ROOT")
+        self.assertEqual(seen, {"COMPANION_ROOT": str(self.root)})
 
     def test_a_skip_only_over_another_platform_lets_the_release_go_and_is_listed(self):
         self.runs = [self.run_(32)]

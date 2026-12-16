@@ -83,7 +83,7 @@ class SetupLinuxTests(FixtureAppTestCase):
         for folder in (self.home, self.state, self.bin, self.root.parent / "tmp"):
             folder.mkdir()
         self.log = self.root.parent / "calls.log"
-        self.env_file = self.root.parent / "claude.env"
+        self.env_file = self.root.parent / "github-env"
         self.github_path = self.root.parent / "github-path"
         self.log.touch()
         self.installer = self.root.parent / "dotnet-install.sh"
@@ -121,11 +121,11 @@ class SetupLinuxTests(FixtureAppTestCase):
     def run_setup(self, **env: str):
         # JAVA_HOME too: a GitHub runner's JAVA_HOME_17_X64 would stand in for the fake JDK.
         keep = {key: value for key, value in os.environ.items()
-                if not key.startswith(("CLAUDE", "GITHUB", "DOTNET", "FAKE", "JAVA_HOME"))}
+                if not key.startswith(("GITHUB", "DOTNET", "FAKE", "JAVA_HOME"))}
         environment = {
             **keep, "PATH": str(self.bin), "HOME": str(self.home), "TMPDIR": str(self.root.parent / "tmp"),
             "LOG": str(self.log), "STATE": str(self.state), "INSTALLER": str(self.installer), "HOST": str(self.host),
-            "CLAUDE_ENV_FILE": str(self.env_file),
+            "GITHUB_ENV": str(self.env_file),
             # A runner's own, which the script may add to: never the real one of the job running these tests.
             "GITHUB_PATH": str(self.github_path), **env,
         }
@@ -134,7 +134,7 @@ class SetupLinuxTests(FixtureAppTestCase):
                               capture_output=True, encoding="utf8")
 
     def exports(self) -> str:
-        """What the run handed the rest of the session in CLAUDE_ENV_FILE, "" when it wrote nothing there."""
+        """Environment passed to later steps in the job."""
         return self.env_file.read_text("utf8") if self.env_file.exists() else ""
 
     def calls(self) -> list[str]:
@@ -168,10 +168,11 @@ class SetupLinuxTests(FixtureAppTestCase):
         self.assertTrue(os.access(self.home / ".local/bin/ktlint", os.X_OK))
         self.assertTrue((self.root / "landing/node_modules").is_dir())
         exports = self.exports()
-        for line in (f'export DOTNET_ROOT="{home}/.dotnet"', 'export DOTNET_CLI_TELEMETRY_OPTOUT="1"',
-                     f'export PATH="{home}/.dotnet:$PATH"'):
-            self.assertIn(line, exports)
-        self.assertIn(f'export PATH="{home}/.local/bin:$PATH"', exports)
+        self.assertIn(f"DOTNET_ROOT={home}/.dotnet", exports)
+        self.assertIn("DOTNET_CLI_TELEMETRY_OPTOUT=1", exports)
+        paths = self.github_path.read_text("utf8").splitlines()
+        self.assertIn(f"{home}/.dotnet", paths)
+        self.assertIn(f"{home}/.local/bin", paths)
         self.assertEqual(first.stdout.splitlines(), [
             "Installing the .NET 11 SDK into ~/.dotnet",
             "Installing OpenJDK 17",
@@ -270,7 +271,7 @@ exit 0
             "Installing the .NET SDK windows/global.json pins into ~/.dotnet",
             "Linux setup done: 11.0.102, node v24.11.0, java 17.0.12",
         ])
-        self.assertIn(f'export PATH="{home}/.dotnet:$PATH"', self.exports())
+        self.assertIn(f"{home}/.dotnet", self.github_path.read_text("utf8").splitlines())
         # The next run finds the pinned SDK in ~/.dotnet.
         second = self.run_setup()
         self.assertEqual(second.stdout, "Linux setup done: 11.0.102, node v24.11.0, java 17.0.12\n")

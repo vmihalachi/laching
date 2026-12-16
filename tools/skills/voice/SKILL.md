@@ -47,7 +47,7 @@ The voices' names, the rubric for choosing one and the voices chosen so far are 
    `--yes` (with the owner's go-ahead for anything beyond a handful of clips).
 4. `voice.py review [--lang <lang>]` writes `<mac.dir>/build/voice/review/<lang>.html`: every clip in bank order (a
    joke's parts together), the voices side by side, a listen-through mode with keyboard flags (R retake, T text, N
-   note) and a "Copy notes for Claude" summary the owner pastes back. The friends' copy lives in the voices repo
+   note) and a "Copy notes" summary the owner pastes back. The friends' copy lives in the voices repo
    (`review/<lang>.html`, refreshed by `render`, `retake` and `site`).
 5. From the summary: `Retake <lang>/<voice> (…): id, id` → `voice.py retake id,id --lang <lang> --voice <voice>` (a
    new seed; shows the credits, add `--yes`). A mispronounced word: a `replace` entry for the language in the config,

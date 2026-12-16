@@ -1,6 +1,6 @@
 """tools/conform.py over the fixture app: `companion.py conform` (wrappers, not copies, of Laching's tools; the reusable
-Windows workflows at the pinned release; no dispatch-only workflow that cancels its own runs; Laching's hooks in
-.claude/settings.json, called through the app's wrapper; skills linked into laching/tools/skills; store.microsoft as the
+Windows workflows at the pinned release; no dispatch-only workflow that cancels its own runs; shared hook wrappers;
+skills linked into laching/tools/skills; store.microsoft as the
 schema wants it) and `companion.py apps` (the apps' pins against the releases, and a link to a checkout)."""
 
 from __future__ import annotations
@@ -30,25 +30,6 @@ try { & "$PSScriptRoot/../../laching/tools/windows/smoke-package.ps1" @args } fi
 exit $LASTEXITCODE
 """
 TEMPLATES = "see the templates in laching/tools/README.md, *Staying on Laching's tools*"
-# An app's .claude/settings.json: Laching's hooks, and the permissions that are the app's own.
-SETTINGS = """{
-  "permissions": { "allow": ["Bash(python3 laching/tools/hooks/hook.py:*)"], "deny": ["Read(./voices/**)"] },
-  "hooks": {
-    "SessionStart": [
-      { "matcher": "startup", "hooks": [{ "type": "command", "timeout": 600,
-          "command": "[ \\"$CLAUDE_CODE_REMOTE\\" != true ] || \\"$CLAUDE_PROJECT_DIR/scripts/setup-linux.sh\\"" }] },
-      { "matcher": "startup|compact|resume", "hooks": [{ "type": "command", "timeout": 10,
-          "command": "python3 \\"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\\" resume" }] }
-    ],
-    "PreToolUse": [{ "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash", "hooks": [
-      { "type": "command", "command": "python3 \\"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\\" pre", "timeout": 10 }] }],
-    "PostToolUse": [{ "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash", "hooks": [
-      { "type": "command", "command": "python3 \\"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\\" post", "timeout": 60 }] }],
-    "Stop": [{ "hooks": [
-      { "type": "command", "command": "python3 \\"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\\" stop", "timeout": 180 }] }]
-  }
-}
-"""
 HOOK_WRAPPER = """#!/usr/bin/env python3
 # Laching's agent hook for this app, which every agent's hooks call.
 import os, subprocess, sys
@@ -391,105 +372,21 @@ class ConformTests(FixtureAppTestCase):
         self.assertIsNone(conform.triggers("jobs:\n  a:\n    with:\n      on: workflow_dispatch\n"), "not the workflow's own")
         self.assertIsNone(conform.triggers("on:\n"))
 
-    def settings(self, change=None, text: str = SETTINGS) -> None:
-        """The app's .claude/settings.json, after `change` to its hooks block."""
-        data = json.loads(text)
-        if change:
-            change(data["hooks"])
-        self.write(".claude/settings.json", json.dumps(data, indent=2) + "\n")
-
-    def test_the_hooks_block_is_lachings(self):
-        self.write(".claude/hooks/hook.py", HOOK_WRAPPER)
-        self.write("scripts/setup-linux.sh", SETUP_LINUX)
-        self.settings()
-        self.assertEqual(self.problems(), [], "Laching's hooks, and permissions of the app's own")
-        # The block the README shows is the one conform asks for.
-        shown = re.search(r'```json\n( *"hooks": \{.*?)\n *```', (TOOLS / "README.md").read_text("utf-8"), re.S)
-        self.write(".claude/settings.json", "{" + shown.group(1) + "}\n")
-        self.assertEqual(len(conform.hook_calls(json.loads("{" + shown.group(1) + "}"))), len(conform.HOOKS) + 1)
-        self.assertEqual(self.problems(), [])
-        self.settings()
-
-        # Hooks, events and keys of the app's own are the app's.
-        def own(hooks):
-            hooks["PreToolUse"].insert(0, {"matcher": "Bash", "hooks": [{"type": "command", "command": "scripts/own.sh"}]})
-            hooks["PreToolUse"][1]["hooks"].append({"type": "command", "command": "scripts/also.sh", "timeout": 5})
-            hooks["Stop"][0]["hooks"][0]["statusMessage"] = "Checking"
-            hooks["Notification"] = [{"hooks": [{"type": "command", "command": "scripts/notify.sh"}]}]
-        self.settings(own)
-        self.assertEqual(self.problems(), [])
-
-        pre = (".claude/settings.json: hooks.PreToolUse lacks Laching's hook (the matcher, the command and the timeout as "
-               'here): {"matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash", "hooks": [{"type": "command", '
-               '"command": "python3 \\"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\\" pre", "timeout": 10}]}')
-        self.settings(lambda hooks: hooks.pop("PreToolUse"))
-        self.assertEqual(self.problems(), [pre])
-        self.assertEqual(json.loads(pre.split("here): ")[1])["hooks"][0]["timeout"], 10, "the line holds what to paste")
-        for change in (lambda hooks: hooks["PreToolUse"][0].update(matcher="Edit|Write"),
-                       lambda hooks: hooks["PreToolUse"][0]["hooks"][0].update(timeout=30),
-                       lambda hooks: hooks["PreToolUse"][0]["hooks"][0].update(type="prompt"),
-                       lambda hooks: hooks["PreToolUse"][0]["hooks"][0].update(command="python3 .claude/hooks/hook.py pre"),
-                       lambda hooks: hooks.update(PreToolUse={"matcher": "Bash"}),
-                       lambda hooks: hooks.update(PreToolUse=["hook.py", {"matcher": ["Bash"], "hooks": "hook.py"}])):
-            self.settings(change)
-            self.assertEqual(self.problems(), [pre])
-
-        def other_events(hooks):
-            hooks["Stop"][0]["matcher"] = "*"
-            hooks["SessionStart"] = hooks["SessionStart"][1:]
-            hooks["PostToolUse"][0]["hooks"][0]["timeout"] = 600
-        self.settings(other_events)
-        found = self.problems()
-        self.assertEqual(len(found), 3, found)
-        self.assertEqual([p.split(" lacks ")[0] for p in found], [f".claude/settings.json: hooks.{event}" for event in (
-            "PostToolUse", "Stop", "SessionStart")])
-        self.assertIn('{"matcher": "startup", "hooks": [{"type": "command", "command": "[ \\"$CLAUDE_CODE_REMOTE\\" != true ] '
-                      '|| \\"$CLAUDE_PROJECT_DIR/scripts/setup-linux.sh\\"", "timeout": 600}]}', found[2])
-        self.assertIn('hooks.Stop lacks Laching\'s hook (the matcher, the command and the timeout as here): {"hooks": [{"type": '
-                      '"command", "command": "python3 \\"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\\" stop", "timeout": 180}]}',
-                      found[1], "Stop has no matcher")
-        # The cloud session's setup is asked of an app that has one.
-        (self.root / "scripts/setup-linux.sh").unlink()
-        self.assertEqual(len(self.problems()), 2)
-
-        # A settings.json without hooks lacks them all; one that isn't JSON says so; none at all has nothing to check.
-        self.write(".claude/settings.json", '{"permissions": {"allow": []}}\n')
-        self.assertEqual([p.split(" lacks ")[0].split(".")[-1] for p in self.problems()],
-                         ["SessionStart", "PreToolUse", "PostToolUse", "Stop"])
-        self.write(".claude/settings.json", '{"hooks": {\n')
-        found = self.problems()
-        self.assertEqual(len(found), 1, found)
-        self.assertRegex(found[0], r"^\.claude/settings\.json: not JSON \(.+\): its hooks block can't be checked$")
-        self.edit_config(lambda data: data.update(conform={"allow": [{"path": ".claude/settings.json",
-                                                                      "why": "hooks of the app's own"}]}))
-        self.assertEqual(self.problems(), [])
-        self.edit_config(lambda data: data.pop("conform"))
-        (self.root / ".claude/settings.json").unlink()
-        (self.root / ".claude/hooks/hook.py").unlink()
-        self.assertEqual(self.problems(), [])
-
     def test_every_agents_hooks_call_the_apps_wrapper(self):
-        direct = SETTINGS.replace("$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py", "$CLAUDE_PROJECT_DIR/laching/tools/hooks/hook.py")
-        said = ("calls laching/tools/hooks/hook.py itself ({} hook(s)): call the app's wrapper, .claude/hooks/hook.py, which "
+        said = ("calls laching/tools/hooks/hook.py itself ({} hook(s)): call the app's wrapper, .agents/hooks/hook.py, which "
                 "hands the hook the app's root (COMPANION_ROOT), as every agent's hooks do")
-        wrapper = (".claude/hooks/hook.py: missing: the wrapper of laching/tools/hooks/hook.py the agents' hooks call (the "
+        wrapper = (".agents/hooks/hook.py: missing: the wrapper of laching/tools/hooks/hook.py the agents' hooks call (the "
                    "Python template in laching/tools/README.md, *Staying on Laching's tools*, with ../.. for the app's root)")
-        self.settings(text=direct)
-        self.assertEqual(self.problems(), [f".claude/settings.json: {said.format(4)}", wrapper],
-                         "one line for the form, none for each hook the block then lacks; a permission isn't a call")
-        self.settings()
-        self.assertEqual(self.problems(), [wrapper])
-        self.write(".claude/hooks/hook.py", HOOK_WRAPPER)
-        self.assertEqual(self.problems(), [])
-
         # Codex's and Copilot's hooks call the same wrapper.
-        codex = ("# The guardrails Claude Code runs: .claude/hooks/hook.py, a wrapper of laching/tools/hooks/hook.py.\n"
+        codex = ("# Shared guardrails: .agents/hooks/hook.py, a wrapper of laching/tools/hooks/hook.py.\n"
                  "[[hooks.PreToolUse.hooks]]\ntype = \"command\"\n"
                  "command = 'python3 \"$(git rev-parse --show-toplevel)/{}\" pre'\ntimeout = 10\n")
         copilot = '{{"version": 1, "hooks": {{"PreToolUse": [{{"type": "command", "bash": "python3 {} pre"}}],\n' \
                   ' "PostToolUse": [{{"type": "command", "powershell": "python3 {} post"}}]}}}}\n'
-        self.write(".codex/config.toml", codex.format(".claude/hooks/hook.py"))
-        self.write(".github/hooks/fixture.json", copilot.format(".claude/hooks/hook.py", ".claude\\\\hooks\\\\hook.py"))
+        self.write(".codex/config.toml", codex.format(".agents/hooks/hook.py"))
+        self.assertEqual(self.problems(), [wrapper])
+        self.write(".agents/hooks/hook.py", HOOK_WRAPPER)
+        self.write(".github/hooks/fixture.json", copilot.format(".agents/hooks/hook.py", ".agents\\\\hooks\\\\hook.py"))
         self.assertEqual(self.problems(), [], "a comment that names Laching's hook isn't a call")
         self.write(".codex/config.toml", codex.format("laching/tools/hooks/hook.py"))
         self.write(".github/hooks/fixture.json", copilot.format("laching/tools/hooks/hook.py",
@@ -507,22 +404,21 @@ class ConformTests(FixtureAppTestCase):
 
         # Wherever the app keeps Laching.
         self.edit_config(lambda data: (data.pop("conform"), data["laching"].update(path="vendor/laching")))
-        self.write(".claude/hooks/hook.py", HOOK_WRAPPER.replace('"laching"', '"vendor", "laching"'))
+        self.write(".agents/hooks/hook.py", HOOK_WRAPPER.replace('"laching"', '"vendor", "laching"'))
         (self.root / ".github/hooks/fixture.json").unlink()
         self.write(".codex/config.toml", codex.format("vendor/laching/tools/hooks/hook.py"))
         self.assertEqual(self.problems(), [".codex/config.toml: " + said.format(1).replace("laching/", "vendor/laching/")])
 
     def test_copilots_tool_hooks_run_the_hook_under_their_pascalcase_names(self):
-        self.settings()
-        self.write(".claude/hooks/hook.py", HOOK_WRAPPER)
+        self.write(".agents/hooks/hook.py", HOOK_WRAPPER)
         copilot = {"version": 1, "hooks": {
-            "preToolUse": [{"type": "command", "bash": "python3 .claude/hooks/hook.py pre",
-                            "powershell": "python .claude\\hooks\\hook.py pre", "cwd": ".", "timeoutSec": 10}],
-            "postToolUse": [{"type": "command", "powershell": "python .claude\\hooks\\hook.py post", "timeoutSec": 60}],
-            "agentStop": [{"type": "command", "bash": "python3 .claude/hooks/hook.py cloud-stop", "timeoutSec": 600}]}}
+            "preToolUse": [{"type": "command", "bash": "python3 .agents/hooks/hook.py pre",
+                            "powershell": "python .agents\\hooks\\hook.py pre", "cwd": ".", "timeoutSec": 10}],
+            "postToolUse": [{"type": "command", "powershell": "python .agents\\hooks\\hook.py post", "timeoutSec": 60}],
+            "agentStop": [{"type": "command", "bash": "python3 .agents/hooks/hook.py cloud-stop", "timeoutSec": 600}]}}
         said = ("hooks.{0} runs hook.py under Copilot's camelCase name, for which Copilot sends toolName and toolArgs "
                 "with its own tool names (bash, view, edit, create): name it {1}, for which it sends the tool_name and "
-                "tool_input the hook reads, with Claude Code's (agentStop keeps its name)")
+                "tool_input the hook reads (agentStop keeps its name)")
         self.write(".github/hooks/fixture.json", json.dumps(copilot, indent=2))
         self.assertEqual(self.problems(), [f".github/hooks/fixture.json: {said.format('preToolUse', 'PreToolUse')}",
                                            f".github/hooks/fixture.json: {said.format('postToolUse', 'PostToolUse')}"])
@@ -531,13 +427,13 @@ class ConformTests(FixtureAppTestCase):
         self.write(".github/hooks/fixture.json", json.dumps(copilot))
         self.assertEqual(self.problems(), [
             ".github/hooks/fixture.json: calls laching/tools/hooks/hook.py itself (1 hook(s)): call the app's wrapper, "
-            ".claude/hooks/hook.py, which hands the hook the app's root (COMPANION_ROOT), as every agent's hooks do",
+            ".agents/hooks/hook.py, which hands the hook the app's root (COMPANION_ROOT), as every agent's hooks do",
             f".github/hooks/fixture.json: {said.format('preToolUse', 'PreToolUse')}",
             f".github/hooks/fixture.json: {said.format('postToolUse', 'PostToolUse')}"])
         # The PascalCase names pass, and so does a camelCase hook that runs another script, like an agent setup's guard.
         copilot["hooks"] = {"PreToolUse": copilot["hooks"]["preToolUse"],
-                            "PostToolUse": [{"type": "command", "bash": "python3 .claude/hooks/hook.py post"}],
-                            "preToolUse": [{"type": "command", "bash": "python3 .claude/hooks/guard.py"}],
+                            "PostToolUse": [{"type": "command", "bash": "python3 .agents/hooks/hook.py post"}],
+                            "preToolUse": [{"type": "command", "bash": "python3 .agents/hooks/guard.py"}],
                             "postToolUse": [{"type": "command", "bash": "python3 scripts/myhook.py post"}, "hook.py"],
                             "agentStop": copilot["hooks"]["agentStop"]}
         self.write(".github/hooks/fixture.json", json.dumps(copilot))
@@ -554,7 +450,7 @@ class ConformTests(FixtureAppTestCase):
 
     def test_lachings_own_copilot_hooks_use_the_pascalcase_tool_events(self):
         hooks = json.loads((TOOLS.parent / ".github/hooks/laching.json").read_text("utf-8"))["hooks"]
-        # For these Copilot sends tool_name, tool_input and Claude Code's tool names, which the guard reads.
+        # These events include tool_name and tool_input.
         self.assertEqual(sorted(hooks), ["PostToolUse", "PreToolUse", "agentStop"])
 
     def test_skills_link_into_laching(self):
@@ -580,28 +476,16 @@ class ConformTests(FixtureAppTestCase):
         git(self.root, "add", ".agents/skills/add-exercise")
         self.assertEqual(self.problems(), [
             ".github/skills: missing: ln -s ../.agents/skills .github/skills",
-            ".junie/skills: missing: ln -s ../.agents/skills .junie/skills",
-            ".claude/skills/add-exercise: missing: ln -s ../../.agents/skills/add-exercise .claude/skills/add-exercise",
-            ".claude/skills/localization: missing: ln -s ../../.agents/skills/localization .claude/skills/localization"])
+            ".junie/skills: missing: ln -s ../.agents/skills .junie/skills"])
 
         self.link(".github/skills", "../.agents/skills")
         self.link(".junie/skills", "../.agents/skills/")
-        self.link(".claude/skills/add-exercise", "../../.agents/skills/add-exercise")
-        self.link(".claude/skills/localization", "../../.agents/skills/localization")
-        self.write(".claude/skills/claude-only/SKILL.md", "# Claude Code's alone\n")
-        # In a checkout git records every link, so an untracked small file is a file, not a link to want.
         self.write(".agents/skills/README.md", "The app's skills.\n")
         self.assertEqual(self.problems(), [])
 
         self.link(".github/skills", "../skills")
-        git(self.root, "update-index", "--force-remove", ".claude/skills/add-exercise")
-        (self.root / ".claude/skills/add-exercise").unlink()
-        self.write(".claude/skills/add-exercise/SKILL.md", "# A copy\n")
-        git(self.root, "add", ".claude/skills/add-exercise")
         self.assertEqual(self.problems(), [
-            ".github/skills: links to ../skills, not ../.agents/skills",
-            ".claude/skills/add-exercise: a folder of its own: make it a link (ln -s ../../.agents/skills/add-exercise "
-            ".claude/skills/add-exercise)"])
+            ".github/skills: links to ../skills, not ../.agents/skills"])
 
     def test_store_microsoft_as_the_schema_wants_it(self):
         self.edit_config(lambda data: data["store"].update(microsoft={"screenshotCount": 8, "publisher": "Fixture Studio"}))

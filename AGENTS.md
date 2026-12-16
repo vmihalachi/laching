@@ -1,6 +1,6 @@
 # AGENTS.md — Laching
 
-Guide for coding agents (Claude Code reads it through `CLAUDE.md`). Humans start at `README.md`.
+Guide for coding agents. Humans start at `README.md`.
 
 **What it is:** an MIT Swift package plus .NET packages and a Kotlin build with the generic parts of a menu bar, tray or
 phone app: pure scheduling (`LachingCore` / `Laching.Core`), permission-free system signals, app-shell plumbing, a
@@ -97,7 +97,7 @@ Kotlin twins are under `kotlin/*/src/main/kotlin/laching/` (the `port-to-kotlin`
 
 ## Skills
 
-Step-by-step procedures for the multi-step changes live in `.agents/skills/` (linked per skill from `.claude/skills/`, as a folder from `.junie/skills/` and `.github/skills/`). Read the matching `SKILL.md` before starting:
+Step-by-step procedures for the multi-step changes live in `.agents/skills/` (linked as a folder from `.junie/skills/` and `.github/skills/`). Read the matching `SKILL.md` before starting:
 
 - `add-scheduler-behavior`: new or changed `ReminderScheduler` behavior, from config field to the C# and Kotlin ports.
 - `port-to-csharp`: mirroring any Swift change in `dotnet/`.

@@ -14,18 +14,15 @@ conform fails, one line per problem, when the app:
   - has `mac` but no workflow that calls Laching's macos-app.yml;
   - keeps a workflow Laching ships, by file name, instead of using Laching's: its .github/workflows/core.yml must call
     core-linux.yml, its regenerate-vectors.yml vectors-linux.yml, and its copilot-setup-steps.yml must run
-    setup-linux.sh (which Claude Code's cloud sessions run too);
+    setup-linux.sh;
   - has a workflow that runs only on workflow_dispatch and sets `cancel-in-progress: true`: no push supersedes a run
     there, so a second dispatch on the same branch would only cancel a run that is nearly done;
-  - has a .claude/settings.json whose hooks block lacks one of Laching's hooks (HOOKS: the event, its matcher, the
-    command and the timeout; the app's own hooks, its permissions and every other key are the app's), or calls
-    `<laching.path>/tools/hooks/hook.py` itself, there or in Codex's and Copilot's hooks (.codex/config.toml,
-    .github/hooks/*.json), instead of through the app's one wrapper, .claude/hooks/hook.py, or has Copilot run the hook
+  - calls `<laching.path>/tools/hooks/hook.py` directly from Codex or Copilot instead of through the app's
+    .agents/hooks/hook.py wrapper, or runs the Copilot hook
     under the camelCase preToolUse or postToolUse, whose payload isn't the one it reads (COPILOT_TOOL_EVENTS);
   - has a skill in .agents/skills named like one of tools/skills that isn't a link into `<laching.path>/tools/skills/`
     (the app's own words for a skill go in .agents/notes/<skill>.md);
-  - lacks a link Claude Code, Copilot or Junie finds the skills through: .claude/skills/<skill> to
-    ../../.agents/skills/<skill> for each skill, and .github/skills and .junie/skills to ../.agents/skills;
+  - lacks a .github/skills or .junie/skills link to ../.agents/skills;
   - has a `store.microsoft` the schema refuses;
   - has an AGENTS.md that lacks one of Laching's shared sections (tools/agents/shared.md, `{laching}` read as
     laching.path) between its `<!-- laching: <heading> -->` and `<!-- /laching -->` lines, words one differently,
@@ -60,7 +57,7 @@ REUSABLE = re.compile(r"uses:\s*['\"]?[\w.-]+/laching/\.github/workflows/([\w.-]
 SKIPPED_DIRS = {"node_modules", "build", ".git"}
 # An app's workflows named like the ones Laching ships (by name without the extension) → the reusable workflow it calls.
 CALLERS = {"core": "core-linux", "regenerate-vectors": "vectors-linux"}
-# Copilot's setup job can't call a reusable workflow, so it runs the setup Claude Code's cloud sessions run.
+# Copilot runs the shared Linux setup as a step.
 COPILOT_SETUP = "copilot-setup-steps"
 SETUP_LINUX = re.compile(r"setup-linux\.sh\b")
 # What a wrapper does besides calling its tool, by kind: (what's missing, the code that does it). It hands the tool the
@@ -91,27 +88,12 @@ BOOTSTRAP = re.compile(r"\bgit\b.*\bsubmodule\s+update\b.*--init")
 # end the mapping; a comment after it isn't the setting.
 CANCELS = re.compile(r"""^\s*(concurrency\s*:\s*\{([^#\n]*?[{,])?\s*)?['"]?cancel-in-progress['"]?\s*:\s*['"]?true\b""",
                      re.I | re.M)
-# Claude Code's settings, the app's wrapper of tools/hooks/hook.py that every agent's hooks call, and where Codex and
-# Copilot keep theirs.
-SETTINGS = ".claude/settings.json"
-HOOK_WRAPPER = ".claude/hooks/hook.py"
+# The app wrapper and the hook configurations that call it.
+HOOK_WRAPPER = ".agents/hooks/hook.py"
 HOOK_CALLERS = re.compile(r"\.codex/config\.toml|\.github/hooks/[^/]+\.json")
-_HOOK = f'python3 "$CLAUDE_PROJECT_DIR/{HOOK_WRAPPER}" '
-# The hooks block of an app's .claude/settings.json, the same in every app: (event, matcher, command, timeout). A change
-# here reaches the apps with their next bump, where conform asks for it.
-HOOKS = (
-    ("SessionStart", "startup|compact|resume", _HOOK + "resume", 10),
-    ("PreToolUse", "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash", _HOOK + "pre", 10),
-    ("PostToolUse", "Edit|MultiEdit|Write|NotebookEdit|Bash", _HOOK + "post", 60),
-    ("Stop", None, _HOOK + "stop", 180),
-)
-# With a scripts/setup-linux.sh: what a Claude Code cloud session installs as it starts.
-SETUP_LINUX_SCRIPT = "scripts/setup-linux.sh"
-SETUP_HOOK = ("SessionStart", "startup",
-              f'[ "$CLAUDE_CODE_REMOTE" != true ] || "$CLAUDE_PROJECT_DIR/{SETUP_LINUX_SCRIPT}"', 600)
 # Copilot's tool events by the name an app's .github/hooks/*.json gives them: under the camelCase names Copilot sends
 # toolName and toolArgs with its own tool names (bash, view, edit, create), under the PascalCase ones the tool_name and
-# tool_input the hook is written for, with Claude Code's. agentStop has only its camelCase name.
+# tool_input the hook expects. agentStop has only its camelCase name.
 COPILOT_TOOL_EVENTS = {"preToolUse": "PreToolUse", "postToolUse": "PostToolUse"}
 # A command that runs hook.py, by any path: the app's wrapper or Laching's own.
 RUNS_HOOK = re.compile(r"(?<![\w.-])hook\.py(?![\w.-])")
@@ -291,8 +273,7 @@ def shared_workflow_problems(config: companion.Config, files: list[str], allowed
         if match.group(1) == COPILOT_SETUP:
             if not any(SETUP_LINUX.search(line) for line in run_lines(code)):
                 problems.append(f"{name}: sets up its own tools: its steps are actions/checkout with submodules, "
-                                "actions/setup-node for Node 24 and `run: scripts/setup-linux.sh`, which installs what "
-                                "Claude Code's cloud sessions get")
+                                "actions/setup-node for Node 24 and `run: scripts/setup-linux.sh`")
         elif (reusable := CALLERS[match.group(1)]) not in {workflow for workflow, _ in REUSABLE.findall(code)}:
             problems.append(f"{name}: a copy of Laching's {reusable}.yml: call it instead "
                             f"(uses: vmihalachi/laching/.github/workflows/{reusable}.yml@{tag})")
@@ -350,60 +331,29 @@ def dispatch_problems(config: companion.Config, files: list[str], allowed: set[s
     return problems
 
 
-def hook_calls(settings: object) -> list[tuple[str, str | None, dict]]:
-    """Every hook in a settings.json's hooks block: (its event, its group's matcher, the hook). What isn't the shape
-    Claude Code reads is left out."""
-    hooks = settings.get("hooks") if isinstance(settings, dict) else None
-    calls = []
-    for event, groups in (hooks.items() if isinstance(hooks, dict) else ()):
-        for group in (groups if isinstance(groups, list) else ()):
-            entries = group.get("hooks") if isinstance(group, dict) else None
-            calls += [(event, group.get("matcher") or None, hook) for hook in (entries if isinstance(entries, list) else ())
-                      if isinstance(hook, dict)]
-    return calls
-
-
 def hook_problems(config: companion.Config, files: list[str], allowed: set[str]) -> list[str]:
-    """The agents' hooks: Laching's hooks (HOOKS) in the app's .claude/settings.json, and one form of call in Claude
-    Code's, Codex's and Copilot's, the app's wrapper. An app without a .claude/settings.json has no hooks to check."""
+    """Check that Codex and Copilot route hook calls through the app wrapper."""
     laching = config.get("laching.path", "laching").strip("/")
     tool = f"{laching}/tools/hooks/hook.py"
     # Either slash, and JSON's doubled backslash.
     direct = re.compile("/+".join(map(re.escape, tool.split("/"))) + r"(?![\w.-])")
-    problems, settings = [], None
+    problems, needs_wrapper = [], False
     for name in files:
-        if name in allowed or not (name == SETTINGS or HOOK_CALLERS.fullmatch(name)):
+        if name in allowed or not HOOK_CALLERS.fullmatch(name):
             continue
         try:
             text = (config.root / name).read_text("utf-8-sig")
         except (OSError, UnicodeDecodeError):
             continue
-        if name == SETTINGS:
-            try:
-                settings = json.loads(text)
-            except ValueError as error:
-                problems.append(f"{name}: not JSON ({error}): its hooks block can't be checked")
-                continue
-            commands = [str(hook.get("command", "")) for _, _, hook in hook_calls(settings)]
-        else:
-            commands = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+        commands = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+        if any(HOOK_WRAPPER in flat(cmd) or direct.search(flat(cmd)) for cmd in commands):
+            needs_wrapper = True
         if count := sum(len(direct.findall(flat(command))) for command in commands):
             problems.append(f"{name}: calls {tool} itself ({count} hook(s)): call the app's wrapper, {HOOK_WRAPPER}, which "
                             "hands the hook the app's root (COMPANION_ROOT), as every agent's hooks do")
-            # The block is checked once its calls are the wrapper's: one line for one cause.
-            settings = None if name == SETTINGS else settings
         if name.startswith(".github/hooks/"):
             problems += copilot_problems(name, text)
-    if settings is not None:
-        found = [(event, matcher, hook.get("type"), hook.get("command"), hook.get("timeout"))
-                 for event, matcher, hook in hook_calls(settings)]
-        for event, matcher, command, timeout in (*HOOKS, *([SETUP_HOOK] if SETUP_LINUX_SCRIPT in files else [])):
-            if (event, matcher, "command", command, timeout) not in found:
-                group = {**({"matcher": matcher} if matcher else {}),
-                         "hooks": [{"type": "command", "command": command, "timeout": timeout}]}
-                problems.append(f"{SETTINGS}: hooks.{event} lacks Laching's hook (the matcher, the command and the timeout "
-                                f"as here): {json.dumps(group)}")
-    if SETTINGS in files and not {SETTINGS, HOOK_WRAPPER} & allowed and HOOK_WRAPPER not in files:
+    if needs_wrapper and HOOK_WRAPPER not in allowed and HOOK_WRAPPER not in files:
         problems.append(f"{HOOK_WRAPPER}: missing: the wrapper of {tool} the agents' hooks call (the Python template in "
                         f"{laching}/tools/README.md, *Staying on Laching's tools*, with ../.. for the app's root)")
     return problems
@@ -425,8 +375,7 @@ def copilot_problems(name: str, text: str) -> list[str]:
                for entry in (entries if isinstance(entries, list) else ())):
             problems.append(f"{name}: hooks.{camel} runs hook.py under Copilot's camelCase name, for which Copilot "
                             "sends toolName and toolArgs with its own tool names (bash, view, edit, create): name it "
-                            f"{pascal}, for which it sends the tool_name and tool_input the hook reads, with Claude "
-                            "Code's (agentStop keeps its name)")
+                            f"{pascal}, for which it sends the tool_name and tool_input the hook reads (agentStop keeps its name)")
     return problems
 
 
@@ -481,15 +430,11 @@ def present(root: Path, name: str) -> bool:
 
 
 def skill_link_problems(config: companion.Config, allowed: set[str]) -> list[str]:
-    """The links the agents find .agents/skills through: per skill from .claude/skills, the whole folder from
-    .github/skills (Copilot) and .junie/skills."""
+    """Check that Copilot and Junie can find the shared skills folder."""
     folder = config.root / ".agents" / "skills"
     if not folder.is_dir():
         return []
     want = {name: "../.agents/skills" for name in (".github/skills", ".junie/skills")}
-    for entry in sorted(folder.iterdir()):
-        if entry.is_dir() or entry.is_symlink() or link_target(config.root, f".agents/skills/{entry.name}"):
-            want[f".claude/skills/{entry.name}"] = f"../../.agents/skills/{entry.name}"
     problems = []
     for name, target in want.items():
         if name in allowed:

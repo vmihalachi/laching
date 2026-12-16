@@ -472,7 +472,7 @@
       "properties": {
         "allow": {
           "type": "array",
-          "description": "What conform leaves alone because it is the app's own on purpose: a file named like a Laching tool that isn't a copy of it (its own conformance.sh, say), a skill-link path (.claude/skills/<name>, .github/skills, .junie/skills), a core.yml, regenerate-vectors.yml or copilot-setup-steps.yml that doesn't use Laching's, an AGENTS.md without Laching's shared sections or an XcodeGen spec (mac.dir/mac.projectSpec) not built on Laching's template.",
+          "description": "What conform leaves alone because it is the app's own on purpose: a file named like a Laching tool that isn't a copy of it (its own conformance.sh, say), a skill-link path (.github/skills, .junie/skills), a core.yml, regenerate-vectors.yml or copilot-setup-steps.yml that doesn't use Laching's, an AGENTS.md without Laching's shared sections or an XcodeGen spec (mac.dir/mac.projectSpec) not built on Laching's template.",
           "items": {
             "type": "object",
             "required": ["path", "why"],
@@ -515,7 +515,7 @@
         "guardedExtra": { "type": "array", "items": { "type": "string" }, "description": "More paths (regular expressions) agents must not edit by hand." },
         "unguarded": { "type": "array", "items": { "enum": ["screenshots", "appIcon", "windowsAssets", "gradleWrapper"] }, "description": "Built-in guards this app turns off. Without this key every app has them, from the folders companion.json names: screenshots (screenshots.out and windows.screenshots, never read or edited, their README.md aside), appIcon (the AppIcon.appiconset PNGs under mac.dir), windowsAssets (what windows/assets.py writes to windows.assets.out) and gradleWrapper (android.dir's gradlew and gradlew.bat)." },
         "bigFileLines": { "type": "integer", "description": "A text file over this many lines may only be read by range (Read with offset/limit, sed -n 'A,Bp'), never whole; the hook says to read the outline first. Default 600; 0 disables." },
-        "longSessionTokens": { "type": "integer", "description": "The Stop hook tells the user once per compaction cycle when Claude's context is past this many tokens, so the next task goes to a fresh session. Default 130000; 0 disables." },
+        "longSessionTokens": { "type": "integer", "description": "The Stop hook tells the user once per compaction cycle when the session context is past this many tokens, so the next task goes to a fresh session. Default 130000; 0 disables." },
         "foregroundSleepSeconds": { "type": "integer", "description": "The hook refuses a foreground shell command that only waits: nothing but a `sleep` of this many seconds or longer, or a loop around `sleep` that waits for something (`while`/`until`, or a `for` that `break`s), and names what to do instead (run the long command in the background; watch a CI run with one background `gh run watch <id> --exit-status`). The same commands in the background pass, and so does a shorter pause between two steps. Default 30; 0 disables both refusals." },
         "guards": {
           "type": "array",

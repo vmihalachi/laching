@@ -7,7 +7,7 @@
     "^(Sources|Tests|dotnet|tools)/.*\\.(py|json)$",
     "^site/",
     "^scripts/",
-    "^\\.claude/hooks/"
+    "^\\.agents/hooks/"
   ],
   "exclude": [
     "/(bin|obj)/"
