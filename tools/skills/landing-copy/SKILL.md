@@ -1,6 +1,6 @@
 ---
 name: landing-copy
-description: Update what a Laching companion's landing page says when a platform, a store or a purchase changes (privacy and terms in every language, the store buttons, the platform line, the JSON-LD, the store listings), then run laching-landing check. Use when the app reaches a new platform or store, a listing goes live, a purchase is added, removed or repriced, or a release changes what the landing claims.
+description: Update companion landing claims, legal copy, listings and store links after platform, store, purchase, price or release changes.
 ---
 
 # Landing copy

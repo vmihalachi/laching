@@ -1,6 +1,6 @@
 ---
 name: review-invariants
-description: "Review a diff in a Laching companion app against the rules tests don't catch: privacy (no camera or microphone, no network, nothing persisted beyond settings), stable identifiers, pure logic staying pure, localized text, palette tokens, Windows and Android parity, generated files, concurrency, plus the app's own appendix. Use before committing a change to the Mac app, the Windows port, the Android app or the landing page, or when asked to review against the project rules. Read-only; returns findings with file:line."
+description: Read-only review of companion app, port or landing diffs against shared and app-specific invariants before commit or on request.
 ---
 
 # Review against the invariants

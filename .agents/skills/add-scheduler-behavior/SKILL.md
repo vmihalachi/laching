@@ -1,6 +1,6 @@
 ---
 name: add-scheduler-behavior
-description: Use when adding or changing how ReminderScheduler decides to remind, postpone or hold (a new SchedulerConfig field, a new busy reason, a new step op), in Swift, C# or Kotlin. Walks the additive, vector-tested path so existing conformance vectors stay byte-identical and the C# and Kotlin ports land in the same change.
+description: Change ReminderScheduler decisions, SchedulerConfig, busy reasons or step operations across Swift, C# and Kotlin.
 ---
 
 # Add scheduler behavior

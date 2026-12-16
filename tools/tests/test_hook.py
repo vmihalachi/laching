@@ -18,7 +18,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from support import BASH, NO_SHELL, REPO, TOOLS, WINDOWS, FixtureAppTestCase, companion, git, search_path, shell
+from support import BASH, NO_SHELL, REPO, TOOLS, WINDOWS, FixtureAppTestCase, companion, git, results, search_path, shell
 
 HOOK = TOOLS / "hooks" / "hook.py"
 VALIDATE = REPO / ".agents" / "hooks" / "validate.py"  # Laching's own Stop hook, beside the apps' hook.py
@@ -97,6 +97,58 @@ class PreToolUse(HookTestCase):
         self.assertTrue(self.blocked("Write", file_path=str(root / "voices/LICENSE")))
         self.assertFalse(self.blocked("Edit", file_path=str(root / "macos/scripts/voice-direction.json")))
         self.assertTrue(self.blocked("Edit", file_path=str(root / "design/locked.txt")), "hooks.guardedExtra")
+
+    def test_guards_ignore_case_on_a_case_insensitive_volume(self):
+        path = self.root / "conformance/phrases.json"
+        if not (self.root / "CONFORMANCE/PHRASES.json").exists():
+            self.skipTest("case-sensitive volume")
+        self.assertTrue(path.samefile(self.root / "CONFORMANCE/PHRASES.json"))
+        alternate = self.root.with_name(self.root.name.upper())
+        self.assertTrue(self.blocked("Edit", file_path=str(alternate / "conformance/phrases.json")))
+        for name in ("conformance/PHRASES.json", "CONFORMANCE/phrases.json", "VOICES/Voice/MANIFEST.json"):
+            self.assertTrue(self.blocked("Edit", file_path=str(self.root / name)), name)
+        self.assertTrue(self.blocked("Bash", command="cat VOICES/Voice/MANIFEST.json"))
+        self.assertTrue(self.blocked("Grep", glob="*.XCSTRINGS", context=1))
+
+    def test_named_folder_loop_refuses_the_call_and_names_the_folder(self):
+        folder = self.root / "voices"
+        try:
+            folder.symlink_to(folder, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"no symlink: {error}")
+        done = self.run_hook("pre", {"tool_name": "Edit", "tool_input": {"file_path": str(folder / "Voice/manifest.json")}})
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("symlink loop", done.stderr)
+        self.assertIn("voices", done.stderr)
+
+    def test_third_level_link_guards_the_real_path(self):
+        folder = self.root / "voices/Voice/it"
+        folder.mkdir(parents=True)
+        for name, target in (("clown", self.root / "clips"), ("actor", Path(self.tmp) / "external")):
+            target.mkdir()
+            try:
+                (folder / name).symlink_to(target, target_is_directory=True)
+            except OSError as error:
+                self.skipTest(f"no symlink: {error}")
+            self.assertTrue(self.blocked("Write", file_path=str(target / "hello.m4a")))
+            self.assertFalse(self.blocked("Write", file_path=str(target / "notes.txt")))
+            if target.with_name(target.name.upper()).exists():
+                self.assertTrue(self.blocked("Write", file_path=str(target.with_name(target.name.upper()) / "hello.m4a")))
+
+    def test_deep_scan_budget_keeps_immediate_links(self):
+        voices = self.root / "voices"
+        (voices / "other").mkdir(parents=True)
+        clips = self.root / "clips"
+        clips.mkdir()
+        try:
+            (voices / "Voice").symlink_to(clips, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"no symlink: {error}")
+        hook = load_hook()
+        with mock.patch.object(hook.time, "monotonic", side_effect=[0, 1]) as clock:
+            hook.setup(self.root)
+        self.assertEqual(clock.call_count, 2)
+        self.assertTrue(hook.guarded(clips / "manifest.json", for_edit=True))
 
     def test_root_through_a_symlink(self):
         """$COMPANION_ROOT through a symlink (macOS's /tmp is /private/tmp, or a symlinked checkout) still guards:
@@ -400,7 +452,7 @@ class PreToolUse(HookTestCase):
         notes = self.root / "notes.md"
         notes.write_text("a note\n", "utf8")
         self.assertFalse(answer("edit", json.dumps({"path": str(notes)}), mode="post"))
-        log = Path(self.tmp) / "fixture-agent" / "camel.log"
+        log, = (Path(self.tmp) / "fixture-agent").glob("*/camel.log")
         self.assertIn("\tedit\tnotes.md", log.read_text("utf8"), "recorded under sessionId")
 
     def test_copilot_pascal_case_events_take_the_runtimes_names_too(self):
@@ -422,7 +474,8 @@ class PreToolUse(HookTestCase):
         post("create", {"path": str(made), "file_text": "made\n"})
         post("bash", {"command": "ls"})
         post("Edit", {"input": "*** Begin Patch\n*** Update File: README.md\n*** End Patch"})
-        log = (Path(self.tmp) / "fixture-agent" / "pascal.log").read_text("utf8")
+        session, = (Path(self.tmp) / "fixture-agent").glob("*/pascal.log")
+        log = session.read_text("utf8")
         for line in ("\tedit\tnotes.md", "\tedit\tmade.md", "\tbash-end\t", "\tedit\tREADME.md"):
             self.assertIn(line, log)
 
@@ -1989,6 +2042,59 @@ class VerifyNotesWhatRan(HookTestCase):
         """The kinds column of each pass line verify.sh left, in order."""
         return [line[1] for line in self.lines()]
 
+    def test_only_a_clean_matching_run_covers_the_current_shell_write(self):
+        event = {"session_id": "shell", "tool_name": "Bash", "cwd": str(self.root),
+                 "tool_input": {"command": "./generate.sh"}}
+        note = self.root / "a note.md"
+        core = self.root / self.CORE
+        core.parent.mkdir(parents=True, exist_ok=True)
+
+        def write(path):
+            self.assertEqual(self.run_hook("pre", event).returncode, 0)
+            path.write_text(str(time.time_ns()), "utf8")
+            self.assertEqual(self.run_hook("post", event).returncode, 0)
+
+        def warning():
+            with mock.patch.dict(os.environ, {"TMPDIR": self.tmp}):
+                return self.hook.bash_changes(event, dry=True) or ""
+
+        write(note)
+        write(core)
+        self.assertIn(note.name, warning())
+        self.assertIn(self.CORE, warning())
+        self.assertEqual(self.verify("--fast", "--", note.name, self.CORE).returncode, 0)
+        self.assertNotIn(note.name, warning())
+        self.assertIn(self.CORE, warning(), "fast checks alone leave the core tests outstanding")
+        write(note)
+        self.assertIn(note.name, warning(), "the previous pass predates this write")
+        self.assertEqual(self.verify("--", self.CORE, GRADLE_FAILS=":core:test").returncode, 1)
+        self.assertIn(self.CORE, warning())
+        self.assertEqual(self.verify("--", self.CORE).returncode, 0)
+        self.assertNotIn(self.CORE, warning())
+        self.assertIn(note.name, warning(), "a pass for another path is not a pass for this one")
+
+    def test_fast_run_leaves_an_apps_own_slow_check_outstanding(self):
+        config = self.root / "companion.json"
+        data = json.loads(config.read_text("utf8"))
+        data["verify"]["checks"].append({"name": "custom", "paths": "^extras/", "slow": True, "run": "true"})
+        config.write_text(json.dumps(data), "utf8")
+        files = ["extras/a.txt", "extras/b.txt", "extras/readme.md"]
+        self.assertEqual(self.verify("--fast", "--", *files).returncode, 0)
+        self.assertEqual(set(self.hook.verified_paths()), {files[-1]})
+        self.assertEqual(self.verify("--", *files).returncode, 0)
+        self.assertEqual(set(self.hook.verified_paths()), set(files))
+
+    def test_skipped_or_partially_staged_checks_do_not_issue_a_receipt(self):
+        view = "windows/Fixture.App/Views/HomeView.xaml"
+        self.assertEqual(self.verify("--no-vm", "--", view).returncode, 0)
+        self.assertNotIn(view, self.hook.verified_paths())
+        note = self.root / "notes.md"
+        note.write_text("staged", "utf8")
+        git(self.root, "add", note.name)
+        note.write_text("unstaged", "utf8")
+        self.assertEqual(self.verify("--fast", "--staged").returncode, 0)
+        self.assertNotIn(note.name, self.hook.verified_paths())
+
     def test_only_a_check_that_ran_and_passed_is_noted(self):
         self.edit("android", self.CORE, self.APP)
         both = ["Kotlin core tests", "Android app build"]
@@ -2063,23 +2169,23 @@ class VerifyNotesWhatRan(HookTestCase):
         failing = {"DOTNET_FAILS": "1", "GRADLE_FAILS": ":core:test"}
         beside = run(MEET="1", **failing)
         self.assertEqual(beside.returncode, 1, beside.stdout + beside.stderr)
-        self.assertEqual([line for line in beside.stdout.splitlines() if not line.startswith(" ")][-5:], [
+        self.assertEqual([line for line in results(beside) if not line.startswith(" ")][-5:], [
             "FAIL  dotnet test (Fixture.App.Tests)", "FAIL  gradlew :core:test", "ok    the APK builds",
             "skip  WinUI app: builds on Windows or in the Parallels VM (left alone: --no-vm); push the branch and run "
             "the Windows workflow", "2 check(s) failed."], beside.stderr)
         self.assertIn("FAIL  dotnet test (Fixture.App.Tests)\n      dotnet failed\nFAIL  gradlew :core:test\n"
-                      "      :core:test failed\nok    the APK builds\n", beside.stdout, "each failure with its own log")
+                      "      :core:test failed\nok    the APK builds\n", "\n".join(results(beside)), "each failure with its own log")
         self.assertEqual(self.noted(), [""], "the one check that passed, and no other")
         self.assertEqual(self.named("both"), ["Kotlin core tests", "Windows app model tests", "WinUI app build"])
 
         serial = run("--serial", **failing)
-        self.assertEqual((serial.returncode, serial.stdout), (1, beside.stdout))
+        self.assertEqual((serial.returncode, results(serial)), (1, results(beside)))
         self.assertEqual(self.noted(), [""])
 
         passing = run(MEET="1")
         self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
-        self.assertIn("ok    dotnet test (Fixture.App.Tests)\nok    gradlew :core:test\nok    the APK builds\n",
-                      passing.stdout)
+        self.assertIn("ok    dotnet test (Fixture.App.Tests)\nok    gradlew :core:test\nok    the APK builds",
+                      "\n".join(results(passing)))
         self.assertEqual(self.noted(), ["dotnet-app-test", "gradle-core-test", ""], "in the order they are printed")
         self.assertEqual(self.named("both"), ["WinUI app build"], "the skipped build is still asked for")
 
@@ -2107,8 +2213,8 @@ esac
             if self.log.exists():
                 self.log.unlink()
             done = self.verify("--", *paths, LACHING_VERIFY_SERIAL="", **env)
-            lines = [line for line in done.stdout.splitlines() if "xcodebuild test" in line]
-            return lines, [line.split("\t")[1:] for line in self.log.read_text("utf8").splitlines()] if self.log.exists() else []
+            lines = [line for line in results(done) if "xcodebuild test" in line]
+            return lines, [fields[1:] for fields in self.lines()]
 
         def tests(schemes, kind="xcodebuild-test"):
             return [[kind, f"cd macos && xcodebuild -project Fixture.xcodeproj -scheme {schemes} test"]]
@@ -2566,7 +2672,7 @@ class LoudSkips(HookTestCase):
         done = self.run_hook("stop", self.event)
         self.assertEqual(done.returncode, 0, done.stderr)
         said = json.loads(done.stdout)["systemMessage"]
-        self.assertIn("Changed while a command of this session ran in the background, by it or by another session", said)
+        self.assertIn("background command may belong to another session", said)
         self.assertIn("made.txt", said)
         (self.root / "theirs.txt").write_text("another session's, after the stop\n", "utf8")
         done = self.run_hook("stop", self.event)
@@ -2676,6 +2782,52 @@ class LoudSkips(HookTestCase):
         self.assertNotIn("claimed.txt", said)
         self.assertNotIn("later.txt", said)
         self.assertEqual(self.run_hook("stop", self.event).stdout, "", "named once")
+
+    def test_concurrent_changes_are_distinct_from_arguments_and_ignored_outputs(self):
+        (self.root / ".gitignore").write_text("build/\n", "utf8")
+        (self.root / "build").mkdir()
+        tracked = self.root / "build/keep.txt"
+        tracked.write_text("tracked", "utf8")
+        git(self.root, "add", "-f", "build/keep.txt")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-qm", "fixture", "--no-verify")
+        self.hook.record({"session_id": "other"}, "edit", "again.txt")
+        event = {**self.event, "tool_name": "Bash", "cwd": str(self.root),
+                 "tool_input": {"command": "./build.sh build/keep.txt build/app.aab build/notes.md"}}
+        self.hook.pre(event)
+        for path in (tracked, self.root / "build/app.aab", self.root / "build/notes.md", self.root / "again.txt"):
+            path.write_text("changed", "utf8")
+        self.hook.post(event)
+        self.hook.record({"session_id": "other"}, "ran", "dotnet-test")
+        message = self.hook.bash_changes(self.event)
+        direct, overlap = message.splitlines()
+        self.assertIn("build/keep.txt", direct)
+        self.assertNotIn("app.aab", message)
+        self.assertNotIn("notes.md", message)
+        self.assertIn("another session", overlap)
+        self.assertIn("again.txt", overlap, "a stale edit in a still active session can't claim this write")
+
+    def test_an_edit_in_another_checkout_does_not_claim_a_shell_write(self):
+        event = {**self.event, "tool_name": "Bash", "tool_input": {"command": "./generate.sh"}}
+        self.hook.pre(event)
+        (self.root / "note.md").write_text("here", "utf8")
+        self.hook.post(event)
+        with mock.patch.object(self.hook, "ROOT", Path(self.tmp) / "other-checkout"):
+            self.hook.record({"session_id": "other"}, "edit", "note.md")
+        self.assertIn("note.md", self.hook.bash_changes(self.event))
+
+    def test_a_file_only_named_by_an_earlier_command_is_not_attributed_to_a_later_one(self):
+        note = self.root / "note.md"
+        note.write_text("before", "utf8")
+        event = {**self.event, "tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": "cat note.md"}}
+        self.hook.pre(event)
+        self.hook.post(event)
+        self.hook.pre({**event, "tool_input": {"command": "./build.sh"}})
+        note.write_text("during build", "utf8")
+        self.hook.post({**event, "tool_input": {"command": "./build.sh"}})
+        message = self.hook.bash_changes(self.event)
+        self.assertIn("another session", message)
+        self.assertNotIn("Files named", message)
 
 
 class Resume(HookTestCase):

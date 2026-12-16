@@ -96,6 +96,12 @@ def fixture_app():
                 os.environ["COMPANION_ROOT"] = previous
 
 
+def results(result) -> list[str]:
+    """verify.sh's lines, without the `...   <check>, running 0 min 10 s (since 23:55)` it prints for a check still
+    running past LACHING_PROGRESS_SECONDS: how long a check takes depends on the machine's load, its result doesn't."""
+    return [line for line in result.stdout.splitlines() if not line.startswith("...   ")]
+
+
 class FixtureAppTestCase(unittest.TestCase):
     """A test with a fresh copy of the fixture app at `self.root` ($COMPANION_ROOT while it runs), gone after it."""
 

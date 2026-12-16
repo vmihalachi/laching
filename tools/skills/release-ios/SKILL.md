@@ -1,6 +1,6 @@
 ---
 name: release-ios
-description: Ship a new build of a Laching companion's iPhone and iPad app to App Store Connect (bump the iOS CFBundleVersion, verify, archive, upload, the iOS version page's text, screenshots (iPhone, iPad, iPhone Duo) and iOS 27 product page header and search results asset through push.py, the TestFlight check, submit, tag). Use when asked to publish, release, upload or submit the iOS, iPhone or iPad app, or a new build of it.
+description: Upload, publish or submit a companion iPhone or iPad build, including App Store Connect assets and TestFlight checks.
 ---
 
 # Release the iPhone and iPad app (App Store)

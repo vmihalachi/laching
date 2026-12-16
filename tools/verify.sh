@@ -64,6 +64,7 @@
 # which is how the agent Stop hook knows what was run since an edit; a failed one leaves no note. A check skipped (a
 # missing tool, --no-vm, a busy VM, its own exit 77) or stopped past LACHING_CHECK_SECONDS leaves a skip line there,
 # open until the check passes over its paths: `python3 <laching>/tools/hooks/hook.py skips` lists the open ones.
+# A clean run also records the paths it covered for the Stop hook's shell-change advisory.
 set -uo pipefail
 
 TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -91,6 +92,7 @@ while [ $# -gt 0 ]; do
 done
 
 . "$TOOLS/verify-lib.sh"
+verify_started="$(python3 -c 'import time; print(time.time_ns())')" || verify_started=""
 discover_changes "$ROOT" "$LANDING_DIR"
 
 # Documentation beside code, vectors or resources doesn't affect the apps, so the app checks leave it out; the store
@@ -693,6 +695,27 @@ if [ "$fast" = 0 ]; then
   fi
   app_checks slow
   run_queued
+fi
+
+# A receipt only quiets the shell advisory. Never let a skipped check, partially staged file or
+# ambiguous path list count as a pass. Log the start so a write during the run still needs checking.
+if [ ${#failed[@]} -eq 0 ] && [ ${#notes[@]} -eq 0 ] && [ -n "$verify_started" ] &&
+   { [ "$mode" != staged ] || git diff --quiet --; }; then
+  # App checks use grep's patterns and needn't have a matching hooks.slow entry.
+  eligible="$changed"
+  if [ "$fast" = 1 ] && [ ${#app_speed[@]} -gt 0 ]; then
+    for i in "${!app_speed[@]}"; do
+      [ "${app_speed[$i]}" = slow ] || continue
+      list="$app_changed"; [ "${app_docs[$i]}" != docs ] || list="$changed"
+      pending="$(printf '%s\n' "$list" | grep -E -- "${app_paths[$i]}")"
+      [ -z "$pending" ] || eligible="$(printf '%s\n' "$eligible" | grep -Fvx -- "$pending")"
+    done
+  fi
+  verified_paths="$(all=0 covered "$eligible" .)"
+  case "$verified_paths" in
+    "" | *$'\t'* | *$'\r'*) ;;
+    *) ran_note verified "$verify_started" "$fast" "$verified_paths" ;;
+  esac
 fi
 
 # A run that failed nothing passed the fast checks over its paths: it closes the Stop hook's skip of them (fast checks

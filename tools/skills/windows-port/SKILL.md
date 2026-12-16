@@ -1,6 +1,6 @@
 ---
 name: windows-port
-description: Work on a Laching companion app's Windows port (companion.json `windows.*`; C# .NET 11, WinUI 3). Use before changing or reading anything under the Windows folder, porting Swift behavior to C#, fixing failing `dotnet test` conformance replays, adding a Windows window, view, service or string, or building the WinUI app.
+description: Before reading or editing a companion Windows port, mirroring Swift in C#, fixing vector replays or building WinUI 3.
 ---
 
 # Windows port

@@ -1,6 +1,6 @@
 ---
 name: release-android
-description: Ship a new build of a Laching companion's Android app to Google Play (bump the versionCode, verify, build the signed release bundle, the listing text and graphics through push-google.py prepare, the bundle to a track with push-google.py release, a staged rollout, tag). Use when asked to publish, release, upload or roll out the Android app, a new build of it, or to raise a rollout.
+description: Publish or upload a companion Android build to Google Play, manage its listing or raise a staged rollout.
 ---
 
 # Release the Android app (Google Play)

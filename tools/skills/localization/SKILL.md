@@ -1,6 +1,6 @@
 ---
 name: localization
-description: Add, change or translate user-facing text in a Laching companion app (the String Catalogs in companion.json `l10n.catalog`/`l10n.plist`, the landing page's i18n files) without loading the catalog into context. Use whenever a change adds or edits UI strings, the character's phrases or jokes, notifications or landing copy, or when asked to translate, fix translations, add a language or write a language's style guide.
+description: Add, edit or translate any companion UI text, phrases, jokes, notifications or landing copy. Add languages or translation style guides.
 ---
 
 # Localization workflow
