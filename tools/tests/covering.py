@@ -105,7 +105,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     ".github/workflows/macos-app.yml": ("test_ci_macos", "test_windows"),
     ".github/workflows/*.yml": ("test_windows",),
     # Laching's own Stop hook, which test_hook loads.
-    ".claude/hooks/validate.py": ("test_hook",),
+    ".agents/hooks/validate.py": ("test_hook",),
     # Laching's own pre-commit hook, which test_githooks commits through.
     ".githooks/*": ("test_githooks",),
     # The packages' READMEs and the build files: test_release checks that every link is absolute, and copies every

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agent hooks for a companion app: Claude Code (.claude/settings.json), Codex (.codex/config.toml) and GitHub Copilot
+"""Agent hooks for a companion app: Codex (.codex/config.toml) and GitHub Copilot
 (.github/hooks/*.json, pre and post, and cloud-stop for the cloud coding agent) all call this file,
 `python3 laching/tools/hooks/hook.py <mode>`.
 
@@ -26,7 +26,7 @@
                                notes the slow checks that ran and passed (naming the script runs nothing); remind once
                                about porting Mac UI changes to Windows and Android (hooks.macUI/windowsUI/androidUI);
                                say once per session that the app is linked to a Laching checkout (companion.py link);
-                               tell the user once per compaction cycle when Claude's context is past
+                               tell the user once per compaction cycle when the session context is past
                                hooks.longSessionTokens (130k). A fast run past FAST_SECONDS (150 s) is a problem, not
                                a pass. The reminder asks for a `skipped <check>: <reason>` line per check skipped; each
                                block and what came of it are logged, a skip as an open one in verify.sh's log. Tell the
@@ -42,7 +42,7 @@
   hook.py skips [--json]       Not a hook: the open skips in verify.sh's log (`open_skips`), a line each,
                                `<check> TAB <reason> TAB <comma-separated paths>`, or a JSON list; exits 0.
 
-Every name and path comes from the app's companion.json. The payload is Claude's shape; `normalize` maps the other
+Every name and path comes from the app's companion.json. The payload is a normalized event; `normalize` maps the other
 agents onto it (Codex's apply_patch, Copilot's string tool_input and `path`, and its camelCase events' toolName,
 toolArgs and runtime tool names). Exit code 2 blocks the action and shows stderr to the agent. Everything else fails
 open (Copilot denies on any other non-zero exit, so errors exit 0), including a missing or invalid companion.json; a
@@ -109,8 +109,7 @@ SESSION_KINDS = frozenset(("edit", "passed", "block", "outcome", "bash-start", "
 marker."""
 COPILOT_TOOLS = {"bash": "Bash", "powershell": "Bash", "view": "Read", "edit": "Edit", "str_replace_editor": "Edit",
                  "create": "Write", "apply_patch": "apply_patch"}
-"""Copilot's runtime tool names, which its camelCase events (`preToolUse`) send, and its PascalCase ones may, to
-Claude's."""
+"""Map Copilot runtime names to the tool names used by the guard."""
 
 
 class InRoot(companion.Config):
@@ -165,11 +164,11 @@ def link_below():
 
 
 def setup(root=None):
-    """Reads companion.json at `root` ($CLAUDE_PROJECT_DIR, else found from the current directory)."""
+    """Reads companion.json at `root` ($COMPANION_ROOT, else found from the current directory)."""
     global ROOT, CONFIG, NAMES, L10N, GUARDED, I18N, SLOW, RAN, MAC_UI, WINDOWS_UI, ANDROID_UI, BIG_LINES, LONG_TOKENS
     global WAIT_SECONDS
     global GIVEN_ROOT
-    root = Path(root or os.environ.get("CLAUDE_PROJECT_DIR") or companion.find_root())
+    root = Path(root or companion.find_root())
     GIVEN_ROOT = Path(os.path.normpath(root.absolute()))
     loaded = companion.load(root)
     LINKS.clear()
@@ -831,12 +830,10 @@ PATCHED = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+
 
 
 def normalize(event):
-    """One Claude-shaped event per file the tool touches: Codex's apply_patch edits several files in one call, and
+    """One normalized event per file the tool touches: Codex's apply_patch edits several files in one call, and
     Copilot sends tool_input as a JSON string and names the file `path`. Copilot's camelCase events (`preToolUse`, as
     opposed to `PreToolUse`) send `toolName` and `toolArgs` and `sessionId`. Its runtime's own tool names
-    (`COPILOT_TOOLS`; a `str_replace_editor` view is a Read, its create a Write) are mapped in either shape: GitHub
-    documents Claude's names only for `PreToolUse`, and none of them is one of Claude Code's. An edit that carries a
-    patch (`*** Begin Patch`) and no path is read as apply_patch."""
+    (`COPILOT_TOOLS`) are mapped in either shape. Treat a patch without a path as apply_patch."""
     if not isinstance(event, dict):
         return []
     camel = "tool_name" not in event and "toolName" in event
@@ -949,7 +946,7 @@ SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 # is: in `0x1d` the `d` is a digit, no unit.
 SLEEP_NUMBER = re.compile(r"([-+]?)(?:(0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)(?:[pP][-+]?[0-9]+)?)"
                           r"|((?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?))")
-WAIT_INSTEAD = ("Run the long command itself in the background (Claude Code: the Bash tool's `run_in_background`) and "
+WAIT_INSTEAD = ("Run the long command itself in the background (`run_in_background`) and "
                 "go on with other work: the harness tells you when it exits. Watch a CI run with one background "
                 "`gh run watch <id> --exit-status`.")
 
@@ -1554,7 +1551,7 @@ def fast_state(script, edited):
 
 
 def context_size(transcript):
-    """The context of the session's last model call in tokens, and how many compactions came before it, from Claude's
+    """The context of the session's last model call in tokens, and how many compactions came before it, from the session's
     transcript; (0, 0) when there is none (Codex, Copilot) or it has no usage yet."""
     try:
         data = Path(transcript).read_bytes()
@@ -1928,7 +1925,7 @@ def resolve_block(event):
 
 def last_reply(event):
     """The agent's last message before this stop: the Stop event's `last_assistant_message`, else the last assistant
-    text in Claude's transcript (`transcript_path`); "" when there's neither."""
+    text in the session transcript (`transcript_path`); "" when there's neither."""
     if isinstance(text := event.get("last_assistant_message"), str):
         return text
     try:
@@ -2148,7 +2145,7 @@ def cloud_skipped():
 
 def cloud_stop(event):
     """Copilot's cloud coding agent: check the whole branch, since there's no per-session log of edits. Copilot CLI on
-    a laptop reads .claude/settings.json and gets `stop`, so this does nothing outside GitHub Actions. A run that
+    a laptop runs `stop`, so this does nothing outside GitHub Actions. A run that
     didn't start or didn't finish in `CLOUD_SECONDS` blocks once, asking the agent to say so in the pull request, and
     is an open skip of `verify.sh` over everything in its log, written afresh each time. Once holds whatever the stop
     sends: not on the stop that retries a block (`stop_hook_active`, or Copilot's `stopHookActive`), and no run at all

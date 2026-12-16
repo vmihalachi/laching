@@ -20,7 +20,7 @@ Run from anywhere inside the app:
   Recording:
     python3 laching/tools/voice.py render --lang it [--voice male] [--only id,id] [--force] [--dry-run] [--yes] [--prune]
     python3 laching/tools/voice.py retake <id>[,<id>…] --lang it [--voice male] --yes
-    python3 laching/tools/voice.py review [--lang it]   # the review pages: listen through, flag, copy notes for Claude
+    python3 laching/tools/voice.py review [--lang it]   # the review pages: listen through, flag, copy notes
     python3 laching/tools/voice.py site     # the friends' pages in the voices repository (render and retake refresh them)
     python3 laching/tools/voice.py publish -m "…"   # check, commit and push the voices repository, stage its pointer here
 
@@ -1195,7 +1195,7 @@ def old_site_pages(files: dict[Path, str | bytes]) -> list[Path]:
 
 def cmd_review(args) -> int:
     """The review pages for the owner: every line in bank order (a joke's parts together), the voices side by side, a
-    listen-through mode, retake and text flags, and a summary to paste back to Claude (tools/voice-review.html). Writes every
+    listen-through mode, retake and text flags, and a summary to paste back (tools/voice-review.html). Writes every
     recorded language, so the page's language menu works; prints the one asked for (default: the first)."""
     config, manifest = load_config(), load_manifest()
     langs = recorded_languages(config, manifest)

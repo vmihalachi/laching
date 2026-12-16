@@ -571,7 +571,7 @@ while not (state / "killed").exists():
         self.fake("java", 'echo \'openjdk version "17.0.1"\' >&2\n')
         self.fake("curl", "exit 1\n")
         self.fake("node", "echo v24.0.0\n")
-        files = {name: self.root / name.lower() for name in ("CLAUDE_ENV_FILE", "GITHUB_ENV", "GITHUB_PATH")}
+        files = {name: self.root / name.lower() for name in ("GITHUB_ENV", "GITHUB_PATH")}
         # $PATH without the folders that hold a real ktlint (Homebrew's, on the maintainer's Mac).
         without = [f for f in os.environ["PATH"].split(os.pathsep) if not (Path(f) / "ktlint").exists()]
         path = os.pathsep.join([str(self.bin), str(Path(sys.executable).parent), *without])
@@ -582,9 +582,6 @@ while not (state / "killed").exists():
         self.assertNotIn("Installing", done.stdout)
         # ~/.dotnet comes first on $PATH now: its dotnet answers.
         self.assertRegex(done.stdout, r"Linux setup done: 11\.0\.101, node v24\.0\.0, java 17\.0\.1")
-        claude = files["CLAUDE_ENV_FILE"].read_text("utf8")
-        self.assertIn(f'export DOTNET_ROOT="{home}/.dotnet"', claude)
-        self.assertIn(f'export PATH="{home}/.local/bin:$PATH"', claude)
         self.assertEqual(files["GITHUB_ENV"].read_text("utf8"),
                          f"DOTNET_ROOT={home}/.dotnet\nDOTNET_CLI_TELEMETRY_OPTOUT=1\n")
         self.assertEqual(files["GITHUB_PATH"].read_text("utf8"), f"{home}/.dotnet\n{home}/.local/bin\n")

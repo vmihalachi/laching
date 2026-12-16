@@ -80,45 +80,27 @@ What each tool does: [`tools/README.md`](../tools/README.md).
    exit status, or `companion.py conform` fails; the templates for `sh`, Python and PowerShell, and `setup-linux.sh`'s:
    [*Staying on Laching's tools*](../tools/README.md#staying-on-lachings-tools).
 
-4. **The hook.** Every agent calls it one way, through the app's wrapper, `.claude/hooks/hook.py`: the Python template
+4. **The hook.** Every agent calls it one way, through the app's wrapper, `.agents/hooks/hook.py`: the Python template
    in [*Staying on Laching's tools*](../tools/README.md#staying-on-lachings-tools) with `"..", ".."` for the app's root
-   and `"laching", "tools", "hooks", "hook.py"` for the tool. Claude Code, `.claude/settings.json`:
-
-   ```json
-   {
-     "hooks": {
-       "PreToolUse": [{ "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash", "hooks": [
-         { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\" pre", "timeout": 10 }] }],
-       "PostToolUse": [{ "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash", "hooks": [
-         { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\" post", "timeout": 60 }] }],
-       "Stop": [{ "hooks": [
-         { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\" stop", "timeout": 180 }] }],
-       "SessionStart": [{ "matcher": "startup", "hooks": [
-         { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != true ] || \"$CLAUDE_PROJECT_DIR/scripts/setup-linux.sh\"", "timeout": 600 }] },
-         { "matcher": "startup|compact|resume", "hooks": [
-         { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\" resume", "timeout": 10 }] }]
-     }
-   }
-   ```
+   and `"laching", "tools", "hooks", "hook.py"` for the tool.
 
    Codex, `.codex/config.toml` (`[features] hooks = true`): `PreToolUse`/`PostToolUse` with matcher
    `^(Bash|apply_patch)$` and `Stop`, each running
-   `python3 "$(git rev-parse --show-toplevel)/.claude/hooks/hook.py" <pre|post|stop>`. GitHub Copilot,
-   `.github/hooks/<app>.json`: `PreToolUse` and `PostToolUse` running `python3 .claude/hooks/hook.py pre|post`,
+   `python3 "$(git rev-parse --show-toplevel)/.agents/hooks/hook.py" <pre|post|stop>`. GitHub Copilot,
+   `.github/hooks/<app>.json`: `PreToolUse` and `PostToolUse` running `python3 .agents/hooks/hook.py pre|post`,
    and for Copilot's cloud coding agent `agentStop` running `hook.py cloud-stop` (the app's `verify.sh` on the branch,
-   inside GitHub Actions only). `companion.py conform` fails on a hooks block that differs from this one, on a hook
+   inside GitHub Actions only). `companion.py conform` fails on a hook
    that calls `laching/tools/hooks/hook.py` itself and on a missing wrapper. What the hook guards and refuses:
    [`tools/README.md`, *`hooks/hook.py`*](../tools/README.md#hookshookpy).
 
-5. **Skills.** Symlink the generic ones next to the app's own, then link every skill where Claude Code, Copilot and
+5. **Skills.** Symlink the generic ones next to the app's own, then link every skill where Copilot and
    Junie look for them:
 
    ```sh
    for s in localization add-phrase add-setting conformance voice windows-port release-mac release-ios release-windows release-android review-invariants landing-copy; do
      ln -s "../../laching/tools/skills/$s" ".agents/skills/$s"
    done
-   mkdir -p .claude/skills .github .junie
-   for s in .agents/skills/*; do ln -sfn "../../$s" ".claude/skills/${s##*/}"; done   # again for each new skill
+   mkdir -p .github .junie
    ln -sfn ../.agents/skills .github/skills
    ln -sfn ../.agents/skills .junie/skills
    ```
@@ -175,7 +157,7 @@ What each tool does: [`tools/README.md`](../tools/README.md).
 8. **CI.** The app's workflows are short callers of Laching's reusable ones, at the release it pins: `macos.yml` calls
    `macos-app.yml`, `core.yml` and `regenerate-vectors.yml` call `core-linux.yml` and `vectors-linux.yml`, and the
    Windows ones `windows-core.yml`, `windows-release.yml` and `windows-app.yml`; `copilot-setup-steps.yml` runs
-   `scripts/setup-linux.sh`, the setup Claude Code's cloud sessions run. The templates:
+   `scripts/setup-linux.sh`. The templates:
    [*Mac apps*](../tools/README.md#mac-apps), [*Linux checks*](../tools/README.md#linux-checks),
    [*Portable Windows checks*](../tools/README.md#portable-windows-checks) and
    [*Windows apps*](../tools/README.md#windows-apps).

@@ -15,7 +15,7 @@ submodule it adds is for tools only.
 ## Read only these
 
 - `README.md` here (*`tools/store`*, *mybackhurts*); `tools/README.md`; `tools/companion.schema.json`.
-- In mybackhurts: `AGENTS.md`, `macos/scripts/l10n.py` (its constants at the top and `main()` only), `.claude/hooks/hook.py`, `.claude/settings.json`,
+- In mybackhurts: `AGENTS.md`, `macos/scripts/l10n.py` (its constants at the top and `main()` only), `.agents/hooks/hook.py`,
   `store-listing/README.md`, `store-listing/apple/push.py` (constants only), `landing/vite.config.ts`, `landing/package.json`, `scripts/verify.sh`.
 
 ## Steps
@@ -26,7 +26,7 @@ submodule it adds is for tools only.
 | 6.2 | `l10n.py from Laching` | `macos/scripts/l10n.py` → a two-line wrapper; `python3 macos/scripts/l10n.py status -v` and `check` give the same report as before (compare the output of the fork and the tool before deleting the fork); `macos/scripts/test_l10n.py` deleted (the tests live in Laching); the `localization` skill → a symlink into `laching/tools/skills/` with mybackhurts' specifics in `.agents/notes/localization.md`. |
 | 6.3 | `Store tools from Laching` | `store-listing/check.py`, `apple/push.py`, `microsoft/import.py` → wrappers; `apple/test_push.py` deleted; `python3 store-listing/apple/push.py --version <current> --status` prints the same plan as before. |
 | 6.4 | `Landing on @laching/landing` | `landing/package.json` + `vite.config.ts` on `companionLanding` (its `app-sync.ts` assertion and `og/poster.ts` stay as `extraPlugins`/placeholders); `vp check && vp build`; `dist/` identical to a build from before the change, file for file. `landing.yml` checks out submodules. |
-| 6.5 | `Hook from Laching` | `.claude/hooks/hook.py` → wrapper, `test_hook.py` deleted, `.claude/settings.json` unchanged (it calls the wrapper); the guards and stop checks it needs expressed in `companion.json`'s `hooks`. |
+| 6.5 | `Hook from Laching` | `.agents/hooks/hook.py` → wrapper, `test_hook.py` deleted, the guards and stop checks it needs expressed in `companion.json`'s `hooks`. |
 | 6.6 | docs | mybackhurts' `AGENTS.md` (the submodule, the wrappers, the 0.4.0 code pin), `README.md` if it names the scripts. |
 
 ## Finish

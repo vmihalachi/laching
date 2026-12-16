@@ -250,41 +250,17 @@ fail when the app drifts from the tools (each rule: `conform.py`'s docstring):
   supersedes a run, so `cancel-in-progress: true` would only let a second dispatch on the same branch cancel a run
   that is nearly done: it is `false` there. A workflow a push or a pull request also starts keeps its own choice, as
   does one that decides per run with an expression.
-- **The agents' hooks.** The hooks block of the app's `.claude/settings.json` holds Laching's hooks, each with the
-  matcher, the command and the timeout below; the app's own hooks and events, its permissions and every other key are
-  the app's. A change to the block is made once, in `conform.py` (`HOOKS`), and reaches an app with its bump, where
-  `conform` asks for it:
-
-  ```json
-  "hooks": {
-    "SessionStart": [
-      { "matcher": "startup", "hooks": [
-        { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != true ] || \"$CLAUDE_PROJECT_DIR/scripts/setup-linux.sh\"", "timeout": 600 }] },
-      { "matcher": "startup|compact|resume", "hooks": [
-        { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\" resume", "timeout": 10 }] }],
-    "PreToolUse": [{ "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash", "hooks": [
-      { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\" pre", "timeout": 10 }] }],
-    "PostToolUse": [{ "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash", "hooks": [
-      { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\" post", "timeout": 60 }] }],
-    "Stop": [{ "hooks": [
-      { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/hook.py\" stop", "timeout": 180 }] }]
-  }
-  ```
-
-  (The `startup` hook is asked only of an app with a `scripts/setup-linux.sh`; an app without a
-  `.claude/settings.json` has no hooks to check.) Every agent calls the hook one way, through the app's wrapper,
-  `.claude/hooks/hook.py`: the Python template above with `"..", ".."` for the app's root and
+- **Agent hooks.** Each agent calls the app's wrapper,
+  `.agents/hooks/hook.py`: the Python template above with `"..", ".."` for the app's root and
   `"laching", "tools", "hooks", "hook.py"` for the tool. A hook that calls `laching/tools/hooks/hook.py` itself fails,
-  in `.claude/settings.json`, in Codex's `.codex/config.toml` and in Copilot's `.github/hooks/*.json`, and so does a
-  missing wrapper. So does a Copilot hook that runs `hook.py` under the camelCase `preToolUse` or `postToolUse`: for
-  those Copilot sends `toolName` and `toolArgs`, for `PreToolUse` and `PostToolUse` the `tool_name` and `tool_input`
-  the hook reads (`agentStop` keeps its name). Only `PreToolUse` is documented to send Claude Code's tool names, so
+  in Codex's `.codex/config.toml` or Copilot's `.github/hooks/*.json`. A
+  missing wrapper also fails. Use PascalCase for Copilot tool events. For camelCase events
+  Copilot sends `toolName` and `toolArgs`, for `PreToolUse` and `PostToolUse` the `tool_name` and `tool_input`
+  the hook reads (`agentStop` keeps its name). For compatibility,
   the hook maps Copilot's own in either shape ([the hook](#hookshookpy)).
 - **Linked skills.** A skill in `.agents/skills` named like one of `tools/skills` is a link to
   `../../laching/tools/skills/<name>`; the app's own words for it go in `.agents/notes/<name>.md`.
-- **Skill links for every agent.** With an `.agents/skills` folder, `.claude/skills/<name>` is a link to
-  `../../.agents/skills/<name>` for each skill in it (Claude Code), and `.github/skills` (Copilot) and `.junie/skills`
-  (Junie) are links to `../.agents/skills`; a skill only in `.claude/skills` is Claude Code's alone and passes.
+- **Skill links.** Link both `.github/skills` and `.junie/skills` to `../.agents/skills`.
 - **`store.microsoft`** is the schema's shape: `shots` and `publisher`, and `storeId` for the submission API.
 - **The shared sections of `AGENTS.md`.** What every app tells its agents the same way (the shared checkout, Laching as
   a dependency, planned work in issues, sessions) is Laching's, in [`agents/shared.md`](agents/shared.md), `{laching}`
@@ -718,9 +694,8 @@ that name (the same model, made on first use) that the Simulator panel and the s
 
 Prepares a Linux container (cloud agents): submodules, .NET (the newest 11.0 SDK, and the one the app's
 `windows/global.json` pins when the newest doesn't meet it), landing dependencies, and for an app with an `android`
-section a JDK 17 and ktlint. Claude Code's cloud sessions run it at session start, and the app's
-`copilot-setup-steps.yml` as a step ([Linux checks](#linux-checks)). It hands `PATH` and `DOTNET_ROOT` on to what runs
-next: the session through `CLAUDE_ENV_FILE`, the job's later steps through `GITHUB_PATH` and `GITHUB_ENV`.
+section a JDK 17 and ktlint. The app runs this script in `copilot-setup-steps.yml` ([Linux checks](#linux-checks)).
+Later steps inherit `PATH` and `DOTNET_ROOT` through `GITHUB_PATH` and `GITHUB_ENV`.
 
 ## The store listing: `store/`
 
@@ -789,10 +764,10 @@ function). Published to npm by `release.yml`; the app's landing repository depen
 ## `hooks/hook.py`
 
 Agent guardrails: generated files, the stop-time checks (ktlint over the Kotlin files an agent edits), the Windows and
-Android parity reminders. Wiring it into Claude Code, Codex and Copilot: [`docs/getting-started.md`](../docs/getting-started.md),
+Android parity reminders. Wiring it into Codex and Copilot: [`docs/getting-started.md`](../docs/getting-started.md),
 step 4. Copilot's camelCase `preToolUse` and `postToolUse` (`toolName`, `toolArgs`) are read as the PascalCase events
 are, though `conform` asks for the PascalCase names. In either shape the hook maps Copilot's own tool names (`bash`,
-`powershell`, `view`, `edit`, `str_replace_editor`, `create`, `apply_patch`) to Claude Code's, and reads an edit whose
+`powershell`, `view`, `edit`, `str_replace_editor`, `create`, `apply_patch`) to normalized names, and reads an edit whose
 input is patch text as `apply_patch`. A hook that crashes, or exits on a bad `companion.json`, fails open (exit 0) and
 tells the user: `hook.py <mode> failed open: <error>`, in a `systemMessage`.
 
@@ -816,14 +791,14 @@ numbers read as `sleep` reads them, `1e3`, `0x258` and `+600` too), with or with
 that only passes on what it reads piped to or from it (`sleep 600 | cat`, `sleep 600 | tee log`: the pipeline waits
 for the `sleep`), or a loop around a `sleep` that waits for something: a `while`/`until`, or a `for` that leaves on a
 `break` and would sleep that long in all its rounds (`$(seq 60)` rounds count as many). The refusal names what to do instead: run the long
-command itself in the background (Claude Code's `run_in_background`), where the harness reports its exit, and watch a
+command itself in the background, where the harness reports its exit, and watch a
 CI run with one background `gh run watch <id> --exit-status`. The same commands in the background pass (the tool
 call's `run_in_background`, or an `&` behind the `sleep` or the loop), and so do a shorter pause between two steps
 (`sleep 5`), a `sleep` beside the command's own work (`cat log; sleep 600`, `sleep 600 | nc host 80`), a few short
 retries, a `for` loop that waits for nothing, a `while read` over lines, and a `sleep` the command only names: in a
 heredoc, a quoted string, a script it writes.
 
-On `Stop` it tells the user, once per compaction cycle, when Claude's context is past `hooks.longSessionTokens`
+On `Stop` it tells the user, once per compaction cycle, when the session context is past `hooks.longSessionTokens`
 (130000; 0 disables), so the next task goes to a fresh session. On `SessionStart` after a compaction or a resume
 (`hook.py resume`) it prints where the session was, as the agent's context: the files it edited, the slow checks it
 ran, the branch, git status and the recent commits (nothing when the tree is clean and the session has no log). At a
@@ -921,7 +896,7 @@ They read the app's prose from its `DESIGN.md` (the character's voice, the gloss
 language's conventions from its style guide (`<l10n.styleDir>/<lang>.md`, which `localization` has written before a
 language is translated);
 `review-invariants` adds the app's `.agents/review-appendix.md` to its checklist. Linking them into an app, and the
-links Claude Code, Copilot and Junie find the skills through: [`docs/getting-started.md`](../docs/getting-started.md),
+links Copilot and Junie find the skills through: [`docs/getting-started.md`](../docs/getting-started.md),
 step 5.
 
 ## The Mac project
@@ -1115,7 +1090,7 @@ jobs:
 ```
 
 Copilot's coding agent runs only a job named `copilot-setup-steps`, which can't call a reusable workflow, so the app's
-`copilot-setup-steps.yml` runs the setup Claude Code's cloud sessions run, `scripts/setup-linux.sh`:
+`copilot-setup-steps.yml` runs `scripts/setup-linux.sh`:
 
 ```yaml
 # .github/workflows/copilot-setup-steps.yml

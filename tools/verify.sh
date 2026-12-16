@@ -366,7 +366,7 @@ ran_record() { ran_note "$1" "$2" "$3"; } # <started> <kinds> <command>
 ran_trim() {
   [ -n "$ran_log" ] && [ -f "$ran_log" ] || return 0
   [ $(($(wc -l <"$ran_log"))) -gt 400 ] || return 0
-  CLAUDE_PROJECT_DIR="$ROOT" python3 - "$ran_log" "$TOOLS/hooks/hook.py" <<'PY' 2>/dev/null
+  COMPANION_ROOT="$ROOT" python3 - "$ran_log" "$TOOLS/hooks/hook.py" <<'PY' 2>/dev/null
 import json, os, subprocess, sys
 log, hook = sys.argv[1], sys.argv[2]
 with open(log, "rb") as f:
@@ -392,7 +392,7 @@ PY
   return 0
 }
 # The checks with an open skip as this run starts, a line each: a pass of one of them leaves an ok line.
-skips_open="$([ -z "$ran_log" ] || CLAUDE_PROJECT_DIR="$ROOT" python3 "$TOOLS/hooks/hook.py" skips 2>/dev/null | cut -f1)"
+skips_open="$([ -z "$ran_log" ] || COMPANION_ROOT="$ROOT" python3 "$TOOLS/hooks/hook.py" skips 2>/dev/null | cut -f1)"
 was_skipped() { case $'\n'"$skips_open"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; }
 
 # check_paths: the changed paths the next check is for (`covered`), for its skip line; each check uses it once. A pass
