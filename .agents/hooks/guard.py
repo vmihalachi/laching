@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse guard Code, Codex and Copilot: refuses to read a big or generated file whole, so the agent
+"""PreToolUse guard for Codex and Copilot: refuses to read a big or generated file whole, so the agent
 reads the outline and then a range instead (agent-setup/README.md, *Token budget*). Fails open on any error.
 
 A repository keeps a copy at .agents/hooks/guard.py (scaffold.sh adds it) and edits only GENERATED and BIG_LINES.
