@@ -65,8 +65,9 @@ class WindowsCoreCITests(FixtureAppTestCase):
         (bin_dir / "dotnet").chmod(0o755)
         config = self.config()
         windows = config.require_path("windows.dir")
-        pin = lambda version: (windows / "global.json").write_text(
-            f'{{"sdk": {{"version": "{version}", "rollForward": "disable"}}}}', "utf8")
+        def pin(version):
+            return (windows / "global.json").write_text(
+                f'{{"sdk": {{"version": "{version}", "rollForward": "disable"}}}}', "utf8")
         with mock.patch.dict(os.environ, {"PATH": search_path(bin_dir)}), redirect_stdout(io.StringIO()):
             self.assertEqual(ci.run(config, "core"), 0, "no global.json: the newest SDK, as before")
             pin("11.0.402")

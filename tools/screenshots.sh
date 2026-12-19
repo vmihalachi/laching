@@ -58,8 +58,14 @@ if [ -n "$BUILD" ]; then
   # A failed build stops here: rendering the last build's app would show stale windows as if they were current.
   mkdir -p "$DERIVED"
   BUILT=0
+  set --
+  while IFS= read -r setting; do
+    [ -z "$setting" ] || set -- "$@" "$setting"
+  done <<EOF
+$XCODE_CACHE_MAPPED_LINES
+EOF
   xcodebuild -project "$MAC_PROJECT" -scheme "$MAC_SCHEME" -configuration Debug \
-    -destination 'platform=macOS' -derivedDataPath "$DERIVED" build -quiet $XCODE_CACHE_MAPPED >"$DERIVED/build.log" 2>&1 || BUILT=$?
+    -destination 'platform=macOS' -derivedDataPath "$DERIVED" build -quiet "$@" >"$DERIVED/build.log" 2>&1 || BUILT=$?
   grep -v 'warning:' "$DERIVED/build.log" || true
   [ "$BUILT" -eq 0 ] || { echo "The build failed, so nothing was rendered" >&2; exit 1; }
 fi

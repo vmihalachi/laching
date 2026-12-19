@@ -3,8 +3,9 @@
     "\\.(cs|razor|cshtml|resx|csproj|props|targets)$",
     "\\.swift$",
     "\\.(kt|kts)$",
-    "\\.(sh|yml)$",
-    "^(Sources|Tests|dotnet|tools)/.*\\.(py|json)$",
+    "\\.(sh|ya?ml|py)$",
+    "^(\\.githooks/|\\.shellcheckrc$|ruff\\.toml$)",
+    "^(Sources|Tests|dotnet|tools)/.*\\.json$",
     "^site/",
     "^scripts/",
     "^\\.agents/hooks/"

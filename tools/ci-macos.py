@@ -47,7 +47,8 @@ def release_app(config: companion.Config) -> Path:
 def commands(config: companion.Config, stage: str) -> list[tuple[Path, list[str]]]:
     """Commands with their working directories. Optional app features add only their own content checks."""
     root, mac = config.root, config.mac_dir
-    tool = lambda name, *args: companion_ci.tool(config, TOOLS, name, *args)
+    def tool(name, *args):
+        return companion_ci.tool(config, TOOLS, name, *args)
     if stage == "project":
         spec = config.path("mac.projectSpec", "mac.dir")
         if spec is None:

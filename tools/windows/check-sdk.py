@@ -77,7 +77,8 @@ def check(config: companion.Config, run=dotnet) -> tuple[bool, str]:
     folder = config.require_path("windows.dir")
     if not folder.is_dir():
         return False, f"{companion.FILE}'s windows.dir is {config.get('windows.dir')}, which isn't a folder."
-    where = lambda path: companion.rel(path, config.root)
+    def where(path):
+        return companion.rel(path, config.root)
     pinned, target = pin(folder), newest_target(folder)
     wanted = pinned[1].get("version") if pinned else None
     framework = f"{target[0][0]}.{target[0][1]}" if target else None

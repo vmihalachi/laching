@@ -85,7 +85,7 @@ jobs:
             exit 1
           fi
           plan=$(scripts/release.sh plan --bump "$BUMP")  # set -e stops here when it fails; inside the read it wouldn't
-          read -r action version why <<< "$plan"
+          read -r action version _ <<< "$plan"
           if [ "$action" = none ]; then
             say "Nothing to release: $plan"
             out release false

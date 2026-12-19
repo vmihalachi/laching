@@ -25,13 +25,13 @@ add_path() {
 has python3 || { echo "error: python3 is required (the tools are Python)" >&2; exit 1; }
 env_file="$(python3 "$TOOLS/companion.py" env)" || exit 1
 eval "$env_file"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 # The Laching tools and the recorded voices are submodules.
 git submodule update --init ${LACHING_PATH:+"$LACHING_PATH"} ${VOICE_DIR:+"$VOICE_DIR"} >/dev/null 2>&1 ||
   echo "warning: couldn't fetch the submodules; voice.py check won't run" >&2
 # A landing page kept in its own repository is a submodule too.
-if [ -n "$LANDING_DIR" ] && git ls-files -s -- "$LANDING_DIR" | grep -q '^160000'; then
+if [ -n "$LANDING_DIR" ] && git ls-files -s -- "$LANDING_DIR" | grep '^160000' >/dev/null; then
   git submodule update --init "$LANDING_DIR" >/dev/null 2>&1 || echo "warning: couldn't fetch $LANDING_DIR/" >&2
 fi
 git config submodule.recurse true; git config push.recurseSubmodules on-demand
@@ -89,7 +89,7 @@ if [ -n "$ANDROID_DIR" ]; then
   if [ -n "${JAVA_HOME_17_X64:-}" ] && [ -x "$JAVA_HOME_17_X64/bin/java" ]; then
     hand_on JAVA_HOME "$JAVA_HOME_17_X64"
     add_path "$JAVA_HOME_17_X64/bin"
-  elif ! has java || ! java -version 2>&1 | grep -q 'version "17'; then
+  elif ! has java || ! java -version 2>&1 | grep 'version "17' >/dev/null; then
     if has apt-get; then
       echo "Installing OpenJDK 17"
       { as_root apt-get install -y -qq openjdk-17-jdk-headless ||

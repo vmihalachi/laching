@@ -38,6 +38,9 @@ Swift products live in `Sources/` with `Tests/<Product>Tests/`. See `docs/layout
 
 - Run `scripts/verify.sh` for changed paths (`--all` for everything). Fix Stop hook failures
   (`--fast` on edited files). Set `git config core.hooksPath .githooks` once for `--fast --staged` pre-commit.
+- `python3 scripts/lint.py --install "$HOME/.local/bin"` installs the checksum-pinned actionlint, ShellCheck and Ruff
+  on Linux x86-64 or Apple silicon. Put that directory on PATH. `python3 scripts/lint.py` requires the pins and
+  checks workflows, shell, Python and local site links. `scripts/verify.sh` selects by path and reports missing pins.
 - For specific builds, tests, lint, fixtures and vector regeneration, read
   [platform commands](docs/commands.md). Swift app builds need macOS, Windows UI needs Windows.
   Without a Mac use `swift.yml` for tests and `regenerate-vectors.yml` on a non-default branch,

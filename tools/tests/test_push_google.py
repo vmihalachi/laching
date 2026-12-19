@@ -496,7 +496,8 @@ class AssertionTests(unittest.TestCase):
             jwt = push.assertion({"client_email": "push@fixture.iam", "token_uri": "https://oauth2.googleapis.com/token",
                                   "private_key": key.read_text()}, now=1000)
             header, claims, signature = jwt.split(".")
-            decode = lambda part: base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+            def decode(part):
+                return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
             self.assertEqual(json.loads(decode(header)), {"alg": "RS256", "typ": "JWT"})
             self.assertEqual(json.loads(decode(claims))["exp"], 4600)
             (Path(tmp) / "sig").write_bytes(decode(signature))

@@ -661,7 +661,8 @@ while not (state / "killed").exists():
         self.assertEqual((self.root / "slow.txt").read_text().strip(), "ran", "run from the app's root")
 
     def test_verify_checks_the_translations_style_with_style_guides(self):
-        ran = lambda result: [line for line in results(result) if "l10n-style" in line]
+        def ran(result):
+            return [line for line in results(result) if "l10n-style" in line]
         listing = self.run_script("verify.sh", "--fast", "--", "store-listing/de.md")
         self.assertEqual(ran(listing), [], "no l10n.styleDir: nothing to check the text against")
         self.assertEqual(ran(self.run_script("verify.sh", "--all", "--fast")), [], "nor with --all")
@@ -692,7 +693,8 @@ while not (state / "killed").exists():
     def test_verify_all_skips_what_the_app_lacks(self):
         for tool in ("xcrun", "xcodegen", "dotnet"):
             self.fake(tool, "exit 0\n")
-        store_line = lambda result: [line for line in results(result) if "store listing" in line]
+        def store_line(result):
+            return [line for line in results(result) if "store listing" in line]
         self.assertEqual(store_line(self.run_script("verify.sh", "--all", "--fast")), ["ok    store listing (store/check.py)"])
         (self.root / "store-listing" / "en.md").unlink()
         self.assertEqual(
@@ -709,7 +711,8 @@ while not (state / "killed").exists():
     def test_verify_checks_the_generators_outputs(self):
         from test_character import write_skin
 
-        ran = lambda result: [line for line in results(result) if "--check" in line]
+        def ran(result):
+            return [line for line in results(result) if "--check" in line]
         recipes = self.run_script("verify.sh", "--fast", "--", "macos/scripts/sounds.py")
         self.assertEqual(ran(recipes), ["FAIL  synth.py --check"], "the fixture's sounds aren't written yet")
         self.assertEqual(self.run_script("synth.py").returncode, 0)
@@ -747,8 +750,9 @@ while not (state / "killed").exists():
         self.assertEqual([line for line in results(result) if "--check" in line], ["ok    slow.py --check"])
 
     def test_verify_compares_only_the_files_an_export_writes(self):
-        ran = lambda: [line for line in results(self.run_script("verify.sh", "--fast", "--", "companion.json"))
-                       if "match the catalog" in line]
+        def ran():
+            return [line for line in results(self.run_script("verify.sh", "--fast", "--", "companion.json"))
+                    if "match the catalog" in line]
         self.assertEqual(self.run_script("l10n.py", "export-windows").returncode, 0)
         strings = self.root / "windows" / "Fixture.App" / "Strings"
         (strings / "Theme.xaml").write_text("<ResourceDictionary />\n", "utf8")
@@ -803,7 +807,8 @@ case "$1" in status) echo "VM $2 exist running" ;; exec) [ "$3" = --current-user
                       self.log.read_text())
         # The run wrote itself into the VM's lock: one platform, the VM's own, unless both are asked for.
         lock = self.root / "Library" / "Caches" / "laching-vm" / "Windows-11.lock"
-        asked = lambda: json.loads(lock.read_text("utf8").split("\n")[0])["command"]
+        def asked():
+            return json.loads(lock.read_text("utf8").split("\n")[0])["command"]
         self.assertEqual(asked(), "vm.sh build")
         result = self.run_script("verify.sh", "--both-platforms", "--", app, env={"HOME": str(self.root)})
         self.assertIn("FAIL  WinUI app builds in the VM (Fixture.App, x64 + ARM64)\n", result.stdout, result.stderr)

@@ -22,6 +22,8 @@
 #   laching/tools/bump-apps.sh --no-wait 0.9.1 [../app-a ...]  # without asking NuGet.org
 #   laching/tools/bump-apps.sh --report [../app-a ...]  # each app's pin against the releases, and conform
 #                                                       # (companion.py apps)
+# The exit trap and suite runner call functions by name.
+# shellcheck disable=SC2329
 set -uo pipefail
 
 TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -208,6 +210,8 @@ for app in "${apps[@]}"; do
   [ -n "$logs" ] || logs="$(mktemp -d "${TMPDIR:-/tmp}/laching-bump-apps.XXXXXX")" || exit 2
   log="$logs/${#suite_pids[@]}-$name.log"
   set -m  # its own process group, so stopping it on exit stops the swift, dotnet or Gradle under it too
+  # The suite appends to this log and reads only its .ran and .failed sidecars.
+  # shellcheck disable=SC2094
   pure "$app" "$log" >>"$log" 2>&1 </dev/null &
   suite_pids+=($!) suite_logs+=("$log") suite_names+=("$name")
   set +m

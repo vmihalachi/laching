@@ -871,7 +871,7 @@ def review_colors() -> str:
 def review_reactions() -> list[str]:
     """The two labels a friend rates a line with (`voice.reactions`, e.g. ["Funny", "Meh"]); none when unset."""
     labels = APP.get("voice.reactions") or []
-    if labels and (len(labels) != 2 or not all(isinstance(l, str) and l.strip() for l in labels)):
+    if labels and (len(labels) != 2 or not all(isinstance(label, str) and label.strip() for label in labels)):
         fail("voice.reactions: give two labels, the good one first, e.g. [\"Funny\", \"Meh\"]")
     return labels
 
@@ -968,7 +968,7 @@ def review_data(lang: str, kinds: list[str], page: Path, site: bool, config: dic
                      "clips": clips, "versions": versions})
     recorded = set(manifest.get("languages", {})) & set(config.get("languages", {}))
     languages = sorted(({"code": code, "name": language_name(code, locale), "recorded": True} for code in recorded),
-                       key=lambda l: l["name"])
+                       key=lambda language: language["name"])
     flavors = list(dict.fromkeys(row["flavor"] for row in rows if row["flavor"]))
     reactions = review_reactions()
     data = {"lang": lang, "languageName": LANGUAGE_NAMES.get(lang, lang), "languageLabel": language_name(lang, locale),
@@ -1029,7 +1029,8 @@ def site_files(config: dict, manifest: dict) -> dict[Path, str | bytes]:
 def index_entry(lang: str, kinds: list[str], config: dict, manifest: dict) -> dict:
     """A language's line on the index: how many lines are voiced, who reads them, and how long one voice takes."""
     states = {k: pending(lang, k, config, manifest) for k in kinds}
-    ready = lambda k, clip: clip in states[k] and states[k][clip] is None
+    def ready(k, clip):
+        return clip in states[k] and states[k][clip] is None
     voiced = [clip for clip in clip_keys(config, lang) if any(ready(k, clip) for k in kinds)]
     minutes = 0.0
     if kinds:

@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from fnmatch import fnmatchcase
@@ -327,6 +326,11 @@ class VerifyFastTests(unittest.TestCase):
             shutil.copy2(REPO / name, self.root / name)
         (self.root / "scripts/fixture-art.sh").write_text("#!/usr/bin/env bash\nexit 0\n", "utf8")
         (self.root / "scripts/fixture-art.sh").chmod(0o755)
+        # The real binaries are exercised in scripts/test_lint.py. Here the queue must select by path
+        # and surface skips from a machine without the pinned tools.
+        (self.root / "scripts/lint.py").write_text(
+            "import sys\nassert sys.argv[1] == '--local'\n"
+            "if sys.argv[2] == 'ruff':\n    print('needs Ruff')\n    sys.exit(77)\n", "utf8")
         for module, name in (("test_l10n", "L10nTests"), ("test_l10n_style", "StyleTests"), ("test_vm", "VmTests"),
                              ("test_scripts", "ScriptTests"), ("test_scripts", "SharedFilesTests")):
             with (self.root / "tools/tests" / f"{module}.py").open("a", encoding="utf8") as f:
@@ -344,6 +348,18 @@ class VerifyFastTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         ran = self.marks.read_text("utf8").split() if self.marks.exists() else []
         return done.stdout, sorted(ran)
+
+    def test_lint_selection_and_skips(self):
+        for path, expected in ((".github/workflows/test.yaml", "ok    actionlint"), (".githooks/pre-commit", "ok    shellcheck"),
+                               ("script.sh", "ok    shellcheck"), ("util.py", "skip  ruff: needs Ruff"), ("site/404.html", "ok    links")):
+            with self.subTest(path=path):
+                file = self.root / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+                out, _ = self.verify("--fast")
+                file.unlink()
+                self.assertIn(expected, out)
+                self.assertEqual(len(re.findall(r"^(?:ok|skip) +(?:links|ruff|actionlint|shellcheck)\b", out, re.M)), 1, out)
 
     def test_fast_runs_the_tests_that_cover_the_change(self):
         with (self.root / "tools/l10n.py").open("a", encoding="utf8") as f:
