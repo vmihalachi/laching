@@ -29,6 +29,7 @@ some are named, and replaces their folders' shots and problems.txt on the Mac.
 `build`, `test` and `smoke` run dotnet from the copy's `<windows.dir>`, so the app's global.json there picks the SDK as
 it does on Windows and in CI (one the VM lacks fails the step), and a relative path in build's or test's ARGS (`-bl`,
 `-o`, `--results-directory`) is from that folder. The scripts and `run` start in the copy's root.
+On the first restore of a Laching pin, `build` and `test` bypass stale NuGet HTTP metadata in this process only.
 
 The copy: the files git sees (tracked and untracked but not ignored, submodules included, symlinks left out) are
 mirrored into `%USERPROFILE%\laching-vm\<checkout>-<hash>` in the VM through the Mac's shared folders. The VM lists
@@ -106,11 +107,13 @@ first; this one takes no words.""",
 Builds the WinUI app (windows.app in companion.json), Debug, for the platforms named, from <windows.dir>, so its
 global.json picks the SDK. With none named it builds one, the VM's own: a compile error shows on either, and the app's
 Windows workflow builds both. `vm.sh build x64 ARM64` builds both here. ARGS go to `dotnet build` as they are
-(`-- -p:Foo=bar`); a relative path in them (`-bl`, `-o`) is from <windows.dir>.""",
+(`-- -p:Foo=bar`). Relative paths (`-bl`, `-o`) are from <windows.dir>.
+For a new Laching pin, the first build bypasses the VM's NuGet HTTP cache.""",
     "test": """vm.sh test [-- ARGS]
 
 Runs windows.coreTests and windows.appTests with `dotnet test` from <windows.dir>, so its global.json picks the SDK;
-ARGS go to it as they are (`-- --filter Name~Stats`), a relative path in them (`--results-directory`) from there.""",
+ARGS go to it as they are (`-- --filter Name~Stats`), a relative path in them (`--results-directory`) from there.
+For a new Laching pin, the tests bypass the VM's NuGet HTTP cache even if the app has built already.""",
     "screenshots": """vm.sh screenshots DIR [-- ARGS]
 
 Runs the screenshot script (<windows.dir>/scripts/screenshots.ps1, else Laching's) in the VM and copies its PNGs and
@@ -697,6 +700,21 @@ def split_extra(args: list[str]) -> tuple[list[str], str]:
     return args, ""
 
 
+def restore_setup(ctx: Context, *keys: str) -> str:
+    """Let the guest check the last restore for each project. A release can keep the previous NuGet version."""
+    if companion.linked_dotnet(ctx.config) is not None:
+        return ""
+    versions = {pin.version for pin in companion.nuget_pin_sites(ctx.config)}
+    if len(versions) != 1:
+        return ""
+    version = versions.pop()
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        return ""
+    folder = ctx.windows_dir()
+    projects = [ps(f"{folder}/{name}") for key in keys if (name := ctx.config.get(key))]
+    return f"Set-RestoreHttpCache {ps(version)} @({', '.join(projects)})\n"
+
+
 def command_body(ctx: Context, command: str, words: list[str], extra: str) -> str | None:
     """The PowerShell `command` runs in the VM after the sync (None for sync alone); raises Usage on a mistake."""
     if command in ("sync", "test", "run") and words:
@@ -704,9 +722,11 @@ def command_body(ctx: Context, command: str, words: list[str], extra: str) -> st
     if command == "sync":
         return None
     if command == "build":
-        return build_body(ctx, parse_platforms(words), extra)
+        body = build_body(ctx, parse_platforms(words), extra)
+        return restore_setup(ctx, "windows.app") + body
     if command == "test":
-        return test_body(ctx, extra)
+        body = test_body(ctx, extra)
+        return restore_setup(ctx, "windows.coreTests", "windows.appTests") + body
     if command == "screenshots":
         if len(words) != 1:
             raise Usage("screenshots needs one folder on the Mac for the PNGs (ARGS go after --)")

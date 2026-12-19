@@ -580,6 +580,18 @@ def workflow_files(root: Path) -> list[Path]:
                   if file.suffix in (".yml", ".yaml") and not file.is_symlink() and file.is_file())
 
 
+def nuget_pin_sites(config: Config) -> list[Pin]:
+    """The actual package versions in Windows projects and central package files, independent of the submodule tag."""
+    found: list[Pin] = []
+    windows = config.path("windows.dir")
+    if windows and windows.is_dir():
+        for file in sorted([*windows.rglob("*.csproj"), *windows.rglob("Directory.Packages.props")]):
+            for match in _NUGET.finditer(read_text(file)):
+                found.append(Pin(f"{rel(file, config.root)} {match.group(1)}", match.group(2), file, match.span(2),
+                                 match.group(1)))
+    return found
+
+
 def pin_sites(config: Config) -> list[Pin]:
     """Every place the Laching release is pinned: the submodule's tag, companion.json's `laching.tag`, the `exact:` of
     the core package's Package.swift, the `exactVersion`/`exact` of the XcodeGen spec, every `Laching.*` NuGet
@@ -596,12 +608,7 @@ def pin_sites(config: Config) -> list[Pin]:
         match = _laching_block_match(read_text(file), _PACKAGE_EXACT if file.name == "Package.swift" else _SPEC_EXACT)
         version = match.group(1) if match else _UNPINNED
         found.append(Pin(rel(file, config.root), version, file, match.span(1) if match else None))
-    windows = config.path("windows.dir")
-    if windows and windows.is_dir():
-        for file in sorted([*windows.rglob("*.csproj"), *windows.rglob("Directory.Packages.props")]):
-            for match in _NUGET.finditer(read_text(file)):
-                found.append(Pin(f"{rel(file, config.root)} {match.group(1)}", match.group(2), file, match.span(2),
-                                 match.group(1)))
+    found.extend(nuget_pin_sites(config))
     workflows = workflow_files(config.root)
     if (landing := config.path("landing.dir")) and landing != config.root:
         workflows.extend(workflow_files(landing))

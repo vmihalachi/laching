@@ -59,7 +59,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`windows/assets.py`](#windowsassetspy) | The MSIX logos and `AppIcon.ico` from the app icon. |
 | [`windows/dotnet-sdk.ps1`](#windowsdotnet-sdkps1) | In CI, whether the runner image's .NET SDK will do, so a job skips `setup-dotnet`. |
 | [`windows/check-sdk.py`](#windowscheck-sdkpy) | On a self-hosted runner, whether its .NET SDK builds the app's Windows projects, asked before anything builds. |
-| [`windows/vm.sh`](#windowsvmsh) | On a Mac, the WinUI app built and checked in a Parallels Windows VM. |
+| [`windows/vm.sh`](#windowsvmsh) | Build and test WinUI from a Mac in a Parallels VM, with fresh NuGet metadata on a bump. |
 | [`windows/ci-package.ps1`](#windows-releaseyml-and-windows-appyml) | In CI, one platform's package built and given the launch check its runner can run, the step both Windows workflows share. |
 | [`windows-release.yml`, `windows-app.yml`](#windows-releaseyml-and-windows-appyml) | Reusable workflows: the Store release and the WinUI build check. |
 
@@ -1370,6 +1370,12 @@ skip instead.
 If `prlctl exec` returns 255 without output, `vm.sh` reports the failure and leaves the exit code at 255. Check Windows
 for a running job and any changes it made before retrying. For example, after a smoke check, look for a build in progress
 or a registered test package. The runner cannot tell whether the command started, so it leaves the retry to you.
+
+`vm.sh build` and `vm.sh test` check the last successful NuGet restore of their own projects in the VM. For a new
+Laching package version, a failed restore or a missing restore record, the command sets
+[`RestoreNoHttpCache`](https://learn.microsoft.com/en-us/nuget/reference/msbuild-targets#restore-properties) in its
+own process. That keeps a stale feed index from hiding newly listed packages. It preserves installed packages and the
+machine's cache and runs each step once. A warm restore, a local link, an explicit setting and `vm.sh run` are left alone.
 
 `laching/tools/windows/vm.sh build` mirrors the working tree (what git sees, uncommitted changes and submodules
 included) into a Windows VM in Parallels Desktop and builds the app there, Debug, for the VM's own platform

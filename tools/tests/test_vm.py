@@ -157,15 +157,32 @@ class BodyTests(FixtureAppTestCase):
         build = ("Push-Location -LiteralPath (Join-Path $Root 'windows'); "
                  r"try { dotnet build 'Fixture.App\Fixture.App.csproj' -p:Platform=PLATFORM -v q -nologo '-clp:NoSummary' } "
                  "finally { Pop-Location }")
+        setup = "Set-RestoreHttpCache '0.5.0' @('windows/Fixture.App')"
         self.assertEqual(vm.command_body(self.ctx, "build", [], "").splitlines(), [
+            setup,
             "$platform = Get-GuestPlatform",
             "Invoke-Step ('dotnet build windows/Fixture.App/Fixture.App.csproj (' + $platform + ', Debug)') { "
             + build.replace("PLATFORM", "$platform") + " }",
             "Exit-Steps"])
-        self.assertEqual(vm.command_body(self.ctx, "build", ["arm64", "x64"], "").splitlines(), [
+        self.assertEqual(vm.command_body(self.ctx, "build", ["arm64", "x64"], "").splitlines(), [setup] + [
             f"Invoke-Step 'dotnet build windows/Fixture.App/Fixture.App.csproj ({platform}, Debug)' {{ "
             + build.replace("PLATFORM", platform) + " }" for platform in ("ARM64", "x64")] + ["Exit-Steps"])
         self.assertIn("the VM's own", vm.HELP["build"])
+
+    def test_restore_uses_the_central_nuget_version_even_when_the_tag_differs(self):
+        windows = self.root / "windows"
+        core = windows / "Fixture.Core/Fixture.Core.csproj"
+        core.write_text(core.read_text().replace(' Version="0.5.0"', ''), "utf8")
+        self.assertNotIn("Set-RestoreHttpCache", vm.command_body(self.ctx, "build", [], ""))
+        (windows / "Directory.Packages.props").write_text(
+            '<Project><ItemGroup><PackageVersion Include="Laching.Core" Version="0.4.9" /></ItemGroup></Project>', "utf8")
+        self.ctx.config.data["windows"]["coreTests"] = "Fixture.Core.Tests"
+        self.assertEqual(vm.command_body(self.ctx, "test", [], "").splitlines()[0],
+                         "Set-RestoreHttpCache '0.4.9' @('windows/Fixture.Core.Tests', 'windows/Fixture.App.Tests')")
+        self.assertNotIn("Set-RestoreHttpCache", vm.command_body(self.ctx, "run", [], "dotnet test"))
+        with mock.patch.object(vm.companion, "linked_dotnet", return_value="../local/dotnet"):
+            for command in ("build", "test"):
+                self.assertNotIn("Set-RestoreHttpCache", vm.command_body(self.ctx, command, [], ""))
 
     def test_test_runs_the_test_projects(self):
         # The fixture names no windows.coreTests: one step.
@@ -780,6 +797,7 @@ class GuestStepsTests(FixtureAppTestCase):
         self.log = self.root.parent / "log.txt"
         # Logs its folder and arguments; a Core.Tests project's tests fail.
         (self.bin / "dotnet").write_text(f"""#!/bin/sh
+printf 'RestoreNoHttpCache=%s\\n' "$RestoreNoHttpCache"
 printf 'dotnet\\t%s\\t%s\\n' "$(pwd -P)" "$*" >> '{self.log}'
 case "$*" in *Core.Tests*) exit 3 ;; esac
 """, "utf8")
@@ -801,6 +819,36 @@ case "$*" in *Core.Tests*) exit 3 ;; esac
                               encoding="utf8", env={**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
         logged = self.log.read_text("utf8").splitlines() if self.log.exists() else []
         return done, [[*entry[:2], *" ".join(entry[2:]).split()[:2]] for entry in (line.split("\t") for line in logged)]
+
+    def test_cold_and_stale_projects_bypass_only_the_http_cache_once_per_command(self):
+        def restored(project, version, success=True):
+            obj = self.copy / "windows" / project / "obj"
+            obj.mkdir(parents=True, exist_ok=True)
+            package = rf"C:\nuget\laching.core\{version}\laching.core.{version}.nupkg.sha512"
+            other = r"C:\nuget\other\9.0.0\other.9.0.0.nupkg.sha512"
+            (obj / "project.nuget.cache").write_text(
+                json.dumps({"success": success, "expectedPackageFiles": [other, package]}), "utf8")
+
+        def check(command, expected, before="Remove-Item Env:RestoreNoHttpCache -ErrorAction SilentlyContinue"):
+            body = vm.command_body(self.ctx, command, [], "")
+            done, logged = self.run_body(before + "\n" + body)
+            count = 2 if command == "test" else 1
+            self.assertEqual(done.returncode, 1 if command == "test" else 0, done.stdout + done.stderr)
+            self.assertEqual(sum(entry[0] == "dotnet" for entry in logged), count)
+            self.assertEqual(re.findall(r"RestoreNoHttpCache=(.*)", done.stdout), [expected] * count, done.stdout)
+
+        check("build", "true")
+        restored("Fixture.App", "0.4.9")
+        check("build", "true")
+        check("build", "false", "$env:RestoreNoHttpCache = 'false'")
+        restored("Fixture.App", "0.5.0")
+        check("build", "")
+        self.ctx.config.data["windows"]["coreTests"] = "Fixture.Core.Tests"
+        restored("Fixture.Core.Tests", "0.5.0")
+        restored("Fixture.App.Tests", "0.5.0", success=False)
+        check("test", "true")
+        restored("Fixture.App.Tests", "0.5.0")
+        check("test", "")
 
     def test_build_runs_dotnet_from_the_windows_dir_and_the_next_step_from_the_root(self):
         done, logged = self.run_body(vm.build_body(self.ctx, ["x64", "ARM64"], ""))
