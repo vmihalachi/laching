@@ -514,6 +514,53 @@
 
         // MARK: Menus
 
+        func testReviewVisitsFollowTheCurrentZoneAndStopBeforeOpening() throws {
+            let model = makeModel { $0.hasCompletedOnboarding = false }
+            var opened = 0
+            model.reviews.configure(title: "Rate", countsVisits: true) { [weak model] in
+                XCTAssertEqual(model?.reviews.lifecycle.isStopped, true)
+                opened += 1
+            }
+            clock.advance(minutes: -2880)
+            model.reviews.homeOpened()
+            clock.advance(minutes: 2880)
+            settings.hasCompletedOnboarding = true
+            for hours in [-11, -11, 0] {
+                var zone = calendar
+                zone.timeZone = TimeZone(secondsFromGMT: hours * 3600)!
+                model.timeZoneChanged(calendar: zone)
+                model.reviews.homeOpened()
+                XCTAssertFalse(model.reviews.lifecycle.isDue)
+            }
+            var tomorrow = calendar
+            tomorrow.timeZone = TimeZone(secondsFromGMT: 14 * 3600)!
+            model.timeZoneChanged(calendar: tomorrow)
+            model.reviews.homeOpened()
+            XCTAssertTrue(model.reviews.lifecycle.isDue)
+            XCTAssertEqual(opened, 0)
+            let menu = model.menuBarMenu()
+            XCTAssertEqual(menu.items.suffix(3).map(\.title), ["Rate", "", "Quit"])
+            // The test runner has no NSApplication dispatch loop. Send the action to the item's actual target.
+            let item = menu.items[menu.numberOfItems - 3]
+            let target = try XCTUnwrap(item.target as? NSObject)
+            let action = try XCTUnwrap(item.action)
+            _ = target.perform(action, with: item)
+            XCTAssertEqual(opened, 1)
+            XCTAssertFalse(model.reviews.lifecycle.isDue)
+            XCTAssertTrue(ReviewLifecycle(store: settings.store).isStopped)
+        }
+
+        func testSampleHomeVisitsDoNotCount() {
+            let model = makeModel()
+            model.reviews.configure(title: "Rate") { XCTFail("No store request") }
+            for _ in 0..<4 {
+                model.reviews.homeOpened()
+                clock.advance(minutes: 1440)
+            }
+            XCTAssertFalse(model.reviews.lifecycle.isDue)
+            XCTAssertFalse(model.reviews.lifecycle.isStopped)
+        }
+
         func testTheMenusFollowTheState() {
             let model = makeModel()
             let titles = { (menu: NSMenu) in menu.items.map(\.title) }

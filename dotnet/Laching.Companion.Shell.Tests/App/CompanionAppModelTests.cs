@@ -633,6 +633,56 @@ public sealed class CompanionAppModelTests
     private static IReadOnlyList<string> Titles(IReadOnlyList<MenuItem> menu) => menu.Select(item => item.Title).ToArray();
 
     [Fact]
+    public void ReviewVisitsFollowTheCurrentZoneAndStopBeforeOpening()
+    {
+        var model = MakeModel(configure: s => s.HasCompletedOnboarding = false);
+        var opened = 0;
+        var due = new List<bool>();
+        model.Reviews.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CompanionReviews.IsDue)) due.Add(model.Reviews.IsDue);
+        };
+        model.Reviews.Configure("Rate", () =>
+        {
+            Assert.True(model.Reviews.Lifecycle.IsStopped);
+            opened++;
+        }, countsVisits: true);
+        clock.AdvanceMinutes(-2880);
+        model.Reviews.HomeOpened();
+        clock.AdvanceMinutes(2880);
+        settings.HasCompletedOnboarding = true;
+        foreach (var hours in new[] { -11, -11, 0, 14 })
+        {
+            model.TimeZoneChanged(TimeZoneInfo.CreateCustomTimeZone($"Zone{hours}", TimeSpan.FromHours(hours), "Test", "Test"));
+            model.Reviews.HomeOpened();
+        }
+        Assert.Equal([false, false, false, true], due);
+        Assert.Equal(0, opened);
+        var menu = model.MenuBarMenu();
+        Assert.Equal(["Rate", "", "Quit"], Titles(menu).TakeLast(3));
+        Assert.IsType<MenuItem.Command>(menu[^3]).Invoke();
+        Assert.Equal(1, opened);
+        Assert.False(due[^1]);
+        Assert.True(new ReviewLifecycle(settings.Store).IsStopped);
+    }
+
+    [Fact]
+    public void SampleHomeVisitsDoNotCount()
+    {
+        var model = MakeModel();
+        model.Reviews.Configure("Rate", () => Assert.Fail("No store request"));
+        for (var i = 0; i < 4; i++)
+        {
+            model.Reviews.HomeOpened();
+            clock.AdvanceMinutes(1440);
+        }
+        Assert.False(model.Reviews.IsDue);
+        Assert.False(model.Reviews.Lifecycle.IsStopped);
+        model.Reviews.Dismiss();
+        Assert.True(model.Reviews.Lifecycle.IsStopped);
+    }
+
+    [Fact]
     public void TheMenusFollowTheState()
     {
         var model = MakeModel();

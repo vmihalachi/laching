@@ -26,8 +26,9 @@
         /// screen began or ended).
         public var onBusyPoll: ((Set<BusyReason>, Bool) -> Void)?
 
-        private let idle: IdleTimeProvider
-        private let busy: BusyStateProvider
+        /// The coordinator and the hub must observe the same providers.
+        public let idle: IdleTimeProvider
+        public let busy: BusyStateProvider
         private let audio: AudioOutputStateProvider?
         private let screenLock: ScreenLockWatcher?
         private let power: SystemPowerSource?
@@ -37,6 +38,15 @@
         private var watchingSpeech = false
         private var watchingDesktop = false
         private var lastBusy: Set<BusyReason> = []
+
+        /// Live Mac signals for an app without a camera entitlement. CoreMediaIO reports camera activity
+        /// without discovering devices or asking for permission. Reuse `idle` and `busy` in the coordinator.
+        public static func system() -> SignalHub {
+            SignalHub(
+                idle: SystemIdleTimeProvider(), busy: SystemBusyStateProvider(cameraCheck: .coreMediaIO),
+                audio: SystemAudioOutput(), screenLock: ScreenLockWatcher(), power: SystemPowerSource(),
+                appearance: AppearanceWatcher())
+        }
 
         public init(
             idle: IdleTimeProvider, busy: BusyStateProvider, audio: AudioOutputStateProvider?, screenLock: ScreenLockWatcher?,

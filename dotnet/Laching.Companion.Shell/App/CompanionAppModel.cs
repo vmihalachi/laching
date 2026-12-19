@@ -123,6 +123,7 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         this.host = host;
         this.clock = clock;
         TimeZone = timeZone;
+        Reviews = new CompanionReviews(settings, clock, () => TimeZone);
         followsSystemZone = timeZone.Id == TimeZoneInfo.Local.Id;
         lastZoneCheck = clock.Now;
         Voices = voices;
@@ -173,6 +174,8 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
 
     /// <summary>The zone the model and its coordinator read hours and days in; <see cref="TimeZoneChanged"/> moves it.</summary>
     public TimeZoneInfo TimeZone { get; private set; }
+
+    public CompanionReviews Reviews { get; }
 
     /// <summary>The recorded voices in the app's language.</summary>
     public VoiceLibrary Voices { get; }
@@ -253,7 +256,14 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     public virtual void WillLaunch() { }
 
     /// <summary>The tray icon's right-click menu; <see cref="CompanionMenus.MenuBar"/> over <see cref="MenuCopy"/> by default.</summary>
-    public virtual IReadOnlyList<MenuItem> MenuBarMenu() => CompanionMenus.MenuBar(this, MenuCopy);
+    public virtual IReadOnlyList<MenuItem> MenuBarMenu()
+    {
+        var items = CompanionMenus.MenuBar(this, MenuCopy);
+        if (Reviews.Title is not { } title) return items;
+        var menu = items.ToList();
+        menu.Insert(Math.Max(0, menu.Count - 2), new MenuItem.Command(title, Reviews.LeaveReview));
+        return menu;
+    }
 
     /// <summary>The desktop character's right-click menu; <see cref="CompanionMenus.Desktop"/> over <see cref="MenuCopy"/> by default.</summary>
     public virtual IReadOnlyList<MenuItem> DesktopMenu() => CompanionMenus.Desktop(this, MenuCopy);
