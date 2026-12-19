@@ -37,6 +37,13 @@ public sealed class ScreenshotScript<TWindow, TSettings>(
         /// <summary>A view in a window built like the app's at <paramref name="Size"/> (DIPs of content), for a state the real window can't be told to open in.</summary>
         public sealed record View(string Name, Func<UIElement> Make, XamlSize Size) : Shot;
 
+        /// <summary>
+        /// Zero-based pages named onboarding-1, onboarding-2 and so on. Start at one when the first page is already
+        /// shown by the actual onboarding window. Each factory builds its view only if the page was requested.
+        /// </summary>
+        public static IEnumerable<View> Onboarding(int firstPage, int pageCount, XamlSize size, Func<int, UIElement> make) =>
+            Enumerable.Range(firstPage, pageCount).Select(page => new View($"onboarding-{page + 1}", () => make(page), size));
+
         /// <summary>A view on its own at its fitting size (the panel, the desktop character).</summary>
         public sealed record Fitting(string Name, Func<FrameworkElement> Make) : Shot;
 
@@ -46,7 +53,9 @@ public sealed class ScreenshotScript<TWindow, TSettings>(
         /// <paramref name="Product"/> (it wears a skin the product unlocks) can't buy it again, so it shoots only
         /// <paramref name="Supporter"/>.
         /// </summary>
-        public sealed record SupporterSequence(TWindow Id, string Product, string Thanks, string Supporter) : Shot;
+        public sealed record SupporterSequence(
+            TWindow Id, string Product, string Thanks = "support-thanks", string Supporter = "support-supporter"
+        ) : Shot;
 
         /// <summary>Anything else: the app writes the picture to the path it's given, in the theme the app is in.</summary>
         public sealed record Custom(string Name, Func<string, ElementTheme, Task> Capture) : Shot;
@@ -56,7 +65,10 @@ public sealed class ScreenshotScript<TWindow, TSettings>(
     /// The whole run: empties the output folder, loads the sample prices, lets the app <paramref name="prepare"/> (a line
     /// in the bubble), takes <paramref name="shots"/>, each in every appearance from one opening of its window, and quits.
     /// </summary>
-    public async void Run(Func<Task> prepare, IReadOnlyList<Shot> shots)
+    public void Run(Func<Task> prepare, IReadOnlyList<Shot> shots) => Run(prepare, shots, TimeSpan.Zero);
+
+    /// <summary>Waits once after preparation for an app's sample (for example a two-part line) to finish.</summary>
+    public async void Run(Func<Task> prepare, IReadOnlyList<Shot> shots, TimeSpan settle)
     {
         host.Windows.OpensHidden = ScreenshotCapture.IsHidden;
         try
@@ -64,6 +76,8 @@ public sealed class ScreenshotScript<TWindow, TSettings>(
             ScreenshotCapture.PrepareOutputDirectory();
             await model.Purchases.LoadProductsAsync();
             await prepare();
+            if (settle > TimeSpan.Zero)
+                await Task.Delay(settle);
             foreach (var shot in shots)
                 await Take(shot);
         }
@@ -93,19 +107,30 @@ public sealed class ScreenshotScript<TWindow, TSettings>(
                     (appearance.Theme, IOPath.Combine(ScreenshotCapture.OutputDirectory, $"{name}-{appearance.Name}.png"))
                 )
                 .ToArray();
+        async Task CaptureOpenWindow(TWindow id, string name)
+        {
+            if (host.Windows.Find(id) is { } window)
+                await Capture(window, id, Paths(name));
+            else
+                foreach (var (_, path) in Paths(name))
+                    ScreenshotCapture.Report($"{IOPath.GetFileName(path)}: the window didn't open");
+        }
+
         switch (shot)
         {
             case Shot.Window(var id):
                 var name = windowName(id);
                 if (!ScreenshotCapture.Wants(name))
                     return;
-                host.Windows.Show(id);
-                if (host.Windows.Find(id) is { } window)
-                    await Capture(window, id, Paths(name));
-                else
-                    foreach (var (_, path) in Paths(name))
-                        ScreenshotCapture.Report($"{IOPath.GetFileName(path)}: the window didn't open");
-                host.Windows.Close(id);
+                try
+                {
+                    host.Windows.Show(id);
+                    await CaptureOpenWindow(id, name);
+                }
+                finally
+                {
+                    host.Windows.Close(id);
+                }
                 break;
             case Shot.View view:
                 if (ScreenshotCapture.Wants(view.Name))
@@ -120,25 +145,37 @@ public sealed class ScreenshotScript<TWindow, TSettings>(
                 string[] names = owned.Contains(sequence.Product) ? [sequence.Supporter] : [sequence.Thanks, sequence.Supporter];
                 if (!names.Any(name => ScreenshotCapture.Wants(name)))
                     return;
-                host.Windows.Show(sequence.Id);
-                await Drawn(sequence.Id, TimeSpan.FromSeconds(0.6)); // open before the purchase
-                backend.Owned = [.. owned, sequence.Product];
-                await model.Purchases.RefreshEntitlementsAsync();
-                for (var index = 0; index < names.Length; index++)
+                try
                 {
-                    if (index > 0) // opened again, as a supporter
+                    host.Windows.Show(sequence.Id);
+                    await Drawn(sequence.Id, TimeSpan.FromSeconds(0.6)); // open before the purchase
+                    backend.Owned = [.. owned, sequence.Product];
+                    await model.Purchases.RefreshEntitlementsAsync();
+                    for (var index = 0; index < names.Length; index++)
+                    {
+                        if (index > 0) // opened again, as a supporter
+                        {
+                            host.Windows.Close(sequence.Id);
+                            host.Windows.Show(sequence.Id);
+                        }
+                        if (ScreenshotCapture.Wants(names[index]))
+                            await CaptureOpenWindow(sequence.Id, names[index]);
+                    }
+                }
+                finally
+                {
+                    try
                     {
                         host.Windows.Close(sequence.Id);
-                        host.Windows.Show(sequence.Id);
                     }
-                    if (ScreenshotCapture.Wants(names[index]) && host.Windows.Find(sequence.Id) is { } open)
-                        await Capture(open, sequence.Id, Paths(names[index]));
-                }
-                host.Windows.Close(sequence.Id);
-                if (!backend.Owned.SetEquals(owned))
-                {
-                    backend.Owned = owned;
-                    await model.Purchases.RefreshEntitlementsAsync();
+                    finally
+                    {
+                        if (!backend.Owned.SetEquals(owned))
+                        {
+                            backend.Owned = owned;
+                            await model.Purchases.RefreshEntitlementsAsync();
+                        }
+                    }
                 }
                 break;
             case Shot.Custom custom:

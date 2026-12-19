@@ -1,9 +1,29 @@
 using Laching.Windows.Companion.Screenshots;
+using Shot = Laching.Windows.Companion.Screenshots.ScreenshotScript<string, Laching.Companion.Settings.CompanionSettings>.Shot;
 
 namespace Laching.Windows.Companion.Tests.Screenshots;
 
 public sealed class ScreenshotCaptureTests
 {
+    [Fact]
+    public void OnboardingKeepsEachPageNumberUntilTheViewIsRequested()
+    {
+        List<int> made = [];
+        var pages = Shot.Onboarding(1, 3, new(320, 480), page =>
+        {
+            made.Add(page);
+            return null!;
+        }).ToArray();
+        Assert.Equal(["onboarding-2", "onboarding-3", "onboarding-4"], pages.Select(page => page.Name));
+        Assert.Empty(made);
+        pages[2].Make();
+        pages[0].Make();
+        Assert.Equal([3, 1], made);
+        var support = new Shot.SupporterSequence("support", "fixture.supporter");
+        Assert.Equal("support-thanks", support.Thanks);
+        Assert.Equal("support-supporter", support.Supporter);
+    }
+
     [Theory]
     [InlineData("home", "all", true)]
     [InlineData("home", "", true)]

@@ -1,3 +1,4 @@
+using Laching.Companion.Settings;
 using Laching.Companion.Shell.App;
 using Laching.Companion.Shell.Signals;
 using Laching.Companion.Shell.Speech;
@@ -65,6 +66,33 @@ public sealed class SampleEnvironment
     /// what a buyer sees.
     /// </summary>
     public MockStoreBackend Backend { get; }
+
+    /// <summary>
+    /// Makes the app's settings on the sample store, past onboarding. Optionally count distinct local days of sample
+    /// use for a review invitation, including across clock changes. No real Home visit is recorded.
+    /// </summary>
+    public TSettings MakeSettings<TSettings>(Func<InMemorySettingsStore, TSettings> make, bool showReview = false, TimeZoneInfo? timeZone = null)
+        where TSettings : CompanionSettings
+    {
+        if (showReview)
+        {
+            var review = new ReviewLifecycle(Store);
+            var zone = timeZone ?? TimeZoneInfo.Local;
+            var noon = TimeZoneInfo.ConvertTime(Now, zone).Date.AddHours(12);
+            for (var offset = 0; offset < review.Days; offset++)
+            {
+                var day = noon.AddDays(-offset);
+                review.CountDay(new DateTimeOffset(day, zone.GetUtcOffset(day)), zone);
+            }
+        }
+        var settings = make(Store);
+        settings.HasCompletedOnboarding = true;
+        return settings;
+    }
+
+    /// <summary>A model's silent sample services, with the app's voices and optional existing screenshot seed.</summary>
+    public CompanionModelSources Sources(VoiceLibrary voices, ulong? seed = null) =>
+        new(Clock, TimeZoneInfo.Local, Speaker, Chime, Notifier, Signals, Purchases(), voices, seed ?? Seed);
 
     /// <summary>A store over <see cref="Backend"/> that keeps what it learns in a throwaway settings store.</summary>
     public PurchaseStore Purchases() => new(Backend.Catalog, Backend, new InMemorySettingsStore());

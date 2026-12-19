@@ -52,6 +52,46 @@
             XCTAssertEqual(ScreenshotCapture.appearances.map(\.appearance), [.aqua, .darkAqua])
         }
 
+        func testSettingsCountLocalDaysAndKeepReviewAndPurchasesInThisRun() async throws {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+            // Late on the long Sunday. Subtracting 24 hours would count Sunday twice.
+            let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 23, minute: 30)))
+            let sample = ScreenshotCapture.SampleEnvironment(prices: [:], now: now, seed: 7)
+            let settings = sample.makeSettings(showReview: true, calendar: calendar) { CompanionSettings(store: $0, defaults: .fixture) }
+            XCTAssertEqual(sample.seed, 7)
+            XCTAssertTrue(settings.hasCompletedOnboarding)
+            XCTAssertTrue(ReviewLifecycle(store: sample.store).isDue)
+            let catalog = ProductCatalog(unlockables: ["fixture.supporter"])
+            sample.backend.owned = ["fixture.supporter"]
+            let purchases = sample.purchases(catalog: catalog)
+            await purchases.refreshEntitlements()
+            XCTAssertTrue(purchases.isOwned("fixture.supporter"))
+            XCTAssertFalse(sample.purchases(catalog: catalog).isOwned("fixture.supporter"))
+            let other = ScreenshotCapture.SampleEnvironment(prices: [:], now: now)
+            let fresh = other.makeSettings { CompanionSettings(store: $0, defaults: .fixture) }
+            XCTAssertTrue(fresh.hasCompletedOnboarding)
+            XCTAssertFalse(ReviewLifecycle(store: other.store).isDue)
+            XCTAssertTrue(other.backend.owned.isEmpty)
+        }
+
+        func testOnboardingNamesKeepTheOriginalPageNumber() {
+            typealias Shot = ScreenshotScript<FixtureWindow, CompanionSettings>.Shot
+            let size = CGSize(width: 320, height: 480)
+            var seen: [Int] = []
+            let shots = Shot.onboarding(1..<4, size: size) { page in
+                seen.append(page)
+                return AnyView(EmptyView())
+            }
+            XCTAssertEqual(seen, [1, 2, 3])
+            let names: [String] = shots.compactMap {
+                guard case .view(let name, _, let actual) = $0 else { return nil }
+                XCTAssertEqual(actual, size)
+                return name
+            }
+            XCTAssertEqual(names, ["onboarding-2", "onboarding-3", "onboarding-4"])
+        }
+
         func testTheSeedIsTheSameEveryRunAndOnEverySide() {
             let first = ScreenshotCapture.SampleEnvironment(prices: [:])
             let second = ScreenshotCapture.SampleEnvironment(prices: [:])

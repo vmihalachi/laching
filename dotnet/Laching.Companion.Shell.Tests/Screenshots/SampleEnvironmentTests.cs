@@ -1,4 +1,6 @@
+using Laching.Companion.Settings;
 using Laching.Companion.Shell.Screenshots;
+using Laching.Companion.Shell.Speech;
 using Laching.Core.Store;
 
 namespace Laching.Companion.Shell.Tests.Screenshots;
@@ -32,6 +34,29 @@ public sealed class SampleEnvironmentTests
         var second = new SampleEnvironment(new ProductCatalog([]), new Dictionary<string, string>(), new ManualTimers());
         Assert.Equal(first.Seed, second.Seed);
         Assert.Equal(20_261_013UL, first.Seed);  // Swift's ScreenshotCapture.SampleEnvironment.sampleSeed
+    }
+
+    [Fact]
+    public void SettingsAreIsolatedAndReviewCountsLocalDaysAcrossTheLongSunday()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var now = new DateTimeOffset(2026, 11, 1, 23, 30, 0, TimeSpan.FromHours(-5));
+        var sample = new SampleEnvironment(new ProductCatalog([]), new Dictionary<string, string>(), new ManualTimers(), now);
+        var settings = sample.MakeSettings(s => new CompanionSettings(s, Fixture.Defaults), showReview: true, timeZone: zone);
+        Assert.True(settings.HasCompletedOnboarding);
+        Assert.True(new ReviewLifecycle(sample.Store).IsDue);
+        var other = new SampleEnvironment(new ProductCatalog([]), new Dictionary<string, string>(), new ManualTimers(), now);
+        Assert.True(other.MakeSettings(s => new CompanionSettings(s, Fixture.Defaults)).HasCompletedOnboarding);
+        Assert.False(new ReviewLifecycle(other.Store).IsDue);
+        var voices = new VoiceLibrary(null, "en", allowTesting: false);
+        var sources = sample.Sources(voices, seed: 7);
+        Assert.Equal(7UL, sources.Seed);
+        Assert.Equal(sample.Seed, sample.Sources(voices).Seed);
+        Assert.Same(voices, sources.Voices);
+        Assert.Same(sample.Clock, sources.Clock);
+        Assert.Same(sample.Signals, sources.Signals);
+        Assert.Same(sample.Notifier, sources.Notifier);
+        Assert.NotSame(sources.Purchases, sample.Sources(voices).Purchases);
     }
 
     [Fact]
