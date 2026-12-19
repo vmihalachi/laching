@@ -69,14 +69,14 @@
 
     @MainActor
     final class CompanionAppModelTests: XCTestCase {
-        private let calendar = ConformanceSupport.utc
-        private var clock: MockClock!
-        private var idle: MockIdle!
-        private var busy: MockBusy!
+        private var fixture: CompanionModelFixture!
         private var settings: CompanionSettings!
-        private var speaker: FakeSpeaker!
-        private var chime: FakeChime!
-        private var notifier: FakeNotifier!
+        private var calendar: Calendar { fixture.calendar }
+        private var clock: MockClock { fixture.clock }
+        private var busy: MockBusy { fixture.busy }
+        private var speaker: FakeSpeaker { fixture.speaker }
+        private var chime: FakeChime { fixture.chime }
+        private var notifier: FakeNotifier { fixture.notifier }
         /// The beats waiting between a joke's parts.
         private var beats: [@MainActor @Sendable () -> Void] = []
 
@@ -90,25 +90,18 @@
             })
 
         private func makeModel(bank: PhraseBank = lines, configure: (CompanionSettings) -> Void = { _ in }) -> FixtureModel {
-            clock = MockClock(ConformanceSupport.monday(10))
-            idle = MockIdle()
-            busy = MockBusy()
-            settings = CompanionSettings(store: InMemorySettingsStore(), defaults: .fixture)
+            fixture = CompanionModelFixture(catalog: Self.catalog)
+            settings = CompanionSettings(store: fixture.store, defaults: .fixture)
             settings.hasCompletedOnboarding = true
             configure(settings)
-            speaker = FakeSpeaker()
-            chime = FakeChime()
-            notifier = FakeNotifier()
             beats = []
-            let signals = SignalHub(idle: idle, busy: busy, audio: nil, screenLock: nil, power: nil, appearance: nil)
-            let defaults = UserDefaults(suiteName: "laching.tests.\(UUID().uuidString)")!
-            let purchases = PurchaseStore(catalog: Self.catalog, backend: MockStoreBackend(catalog: Self.catalog), defaults: defaults)
             return FixtureModel(
                 settings: settings, bank: bank,
                 roles: WindowRoles(home: .home, onboarding: .onboarding, settings: .settings, support: .support),
-                configuration: FixtureModel.configuration, clock: clock, idle: idle, busy: busy, calendar: calendar, speaker: speaker,
-                chime: chime, notifier: notifier, signals: signals, purchases: purchases,
-                voices: VoiceLibrary(folder: nil, language: "en", allowTesting: true), seed: 42,
+                configuration: FixtureModel.configuration, clock: clock, idle: fixture.idle, busy: busy, calendar: calendar,
+                speaker: speaker,
+                chime: chime, notifier: notifier, signals: fixture.signals, purchases: fixture.purchases,
+                voices: VoiceLibrary(folder: nil, language: "en", allowTesting: true), seed: fixture.seed,
                 schedule: { [unowned self] _, work in beats.append(work) })
         }
 

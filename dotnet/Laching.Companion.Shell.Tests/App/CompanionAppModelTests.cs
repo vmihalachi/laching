@@ -13,6 +13,7 @@ using Laching.Companion.Shell.Speech;
 using Laching.Core.Scheduling;
 using Laching.Core.Settings;
 using Laching.Core.Store;
+using static Laching.Testing.Conformance.ConformanceSupport;
 
 namespace Laching.Companion.Shell.Tests.App;
 
@@ -95,34 +96,24 @@ public sealed class CompanionAppModelTests
     /// <summary>The fixture's single lines: no tunes, no jokes in beats, so every delivery is one spoken line.</summary>
     private static readonly PhraseBank Lines = new(Fixture.Bank.Phrases.Where(p => p.Kind is PhraseKind.Line));
 
-    private MockClock clock = null!;
-    private MockIdle idle = null!;
-    private MockBusy busy = null!;
+    private CompanionModelFixture<FixtureWindow> fixture = null!;
+    private MockClock clock => fixture.Clock;
+    private MockIdle idle => fixture.Idle;
+    private MockBusy busy => fixture.Busy;
     private CompanionSettings settings = null!;
-    private FakeSpeaker speaker = null!;
-    private FakeChime chime = null!;
-    private FakeNotifier notifier = null!;
-    private FakeHost<FixtureWindow> host = null!;
-    private ManualTimers timers = null!;
-
-    /// <summary>Monday 2026-09-28 at the given UTC time: inside the default active hours.</summary>
-    private static DateTimeOffset Monday(int hour, int minute = 0) => new(2026, 9, 28, hour, minute, 0, TimeSpan.Zero);
+    private FakeSpeaker speaker => fixture.Speaker;
+    private FakeChime chime => fixture.Chime;
+    private FakeNotifier notifier => fixture.Notifier;
+    private FakeHost<FixtureWindow> host => fixture.Host;
+    private ManualTimers timers => fixture.Timers;
 
     private FixtureModel MakeModel(PhraseBank? bank = null, Action<CompanionSettings>? configure = null)
     {
-        clock = new MockClock(Monday(10));
-        idle = new MockIdle();
-        busy = new MockBusy();
-        settings = new CompanionSettings(new InMemorySettingsStore(), Fixture.Defaults) { HasCompletedOnboarding = true };
+        fixture = new CompanionModelFixture<FixtureWindow>(Catalog);
+        settings = new CompanionSettings(fixture.Store, Fixture.Defaults) { HasCompletedOnboarding = true };
         configure?.Invoke(settings);
-        speaker = new FakeSpeaker();
-        chime = new FakeChime();
-        notifier = new FakeNotifier();
-        timers = new ManualTimers();
-        host = new FakeHost<FixtureWindow>(timers);
-        var signals = new SignalHub(idle, busy, null, null, null, null, timers);
-        var purchases = new PurchaseStore(Catalog, new MockStoreBackend(Catalog), new InMemorySettingsStore());
-        return new FixtureModel(settings, bank ?? Lines, host, clock, idle, busy, speaker, chime, notifier, signals, purchases);
+        return new FixtureModel(
+            settings, bank ?? Lines, host, clock, idle, busy, speaker, chime, notifier, fixture.Signals, fixture.Purchases, fixture.TimeZone);
     }
 
     /// <summary>Ticks once a minute for <paramref name="minutes"/>.</summary>

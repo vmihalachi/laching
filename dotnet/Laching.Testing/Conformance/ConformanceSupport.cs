@@ -5,6 +5,9 @@ namespace Laching.Testing.Conformance;
 /// <summary>The date and time zone conventions of conformance/README.md, shared by every vector replay.</summary>
 public static class ConformanceSupport
 {
+    /// <summary>Monday, 28 September 2026 in UTC. Mirrors the fixed dates in Swift's ConformanceSupport.</summary>
+    public static DateTimeOffset Monday(int hour, int minute = 0) => new(2026, 9, 28, hour, minute, 0, TimeSpan.Zero);
+
     /// <summary>Parses ISO 8601 with an offset, with or without fractional seconds.</summary>
     public static DateTimeOffset Date(string s) => DateTimeOffset.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
