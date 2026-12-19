@@ -55,6 +55,7 @@ Environment:
 Without prlctl or the VM (Linux, a cloud session, a Mac without Parallels) every command prints one line saying so and
 exits 3, so a caller skips instead of failing. A suspended or paused VM is resumed; a stopped one is left alone.
 Commands run as the user signed in to Windows (`prlctl exec --current-user`), who sees the shares and the desktop.
+If prlctl exits 255 without output, check the guest for a running command or its effects before retrying.
 Each one's PowerShell goes to the VM as a script file beside the run's lock files, which the VM reads through the share
 (`powershell.exe -File`), since prlctl exec refuses a command line past about 4 KB (a long `-Only`, say).
 Standard library only.
@@ -346,11 +347,12 @@ def prlctl_exec(args: list[str], capture: bool, attempts: int = 3) -> subprocess
         out, err = [], []
 
         def pump(stream, kept: list, echo):
-            for line in iter(stream.readline, b""):
-                kept.append(line)
-                if echo is not None and not LOST_JOB.match(line.decode("utf-8", "replace")):
-                    echo.write(line)
-                    echo.flush()
+            with stream:
+                for line in iter(stream.readline, b""):
+                    kept.append(line)
+                    if echo is not None and not LOST_JOB.match(line.decode("utf-8", "replace")):
+                        echo.write(line)
+                        echo.flush()
 
         threads = [threading.Thread(target=pump, args=(process.stdout, out, None if capture else sys.stdout.buffer)),
                    threading.Thread(target=pump, args=(process.stderr, err, None if capture else sys.stderr.buffer))]
@@ -367,7 +369,12 @@ def prlctl_exec(args: list[str], capture: bool, attempts: int = 3) -> subprocess
         if lost and not capture:
             print(f"vm.sh: prlctl lost the command in the VM ({LOST_JOB.search(stderr).group(0)}); run it again",
                   file=sys.stderr)
-        if hint := too_long(args, process.returncode, stderr):
+        hint = too_long(args, process.returncode, stderr)
+        if process.returncode == 255 and not stdout.strip() and not stderr.strip():
+            # Silence alone doesn't tell us whether the guest ran the command. Don't replay it.
+            hint = ("vm.sh: prlctl exec exited 255 without output. The command may have run. "
+                    "Check Windows for a running job or its effects before retrying.\n")
+        if hint:
             stderr += hint
             if not capture:
                 sys.stderr.write(hint)

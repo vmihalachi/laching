@@ -19,7 +19,7 @@ import tarfile
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -471,6 +471,35 @@ class UnavailableTests(FixtureAppTestCase):
         done = subprocess.run([str(VM_SH), "status"], cwd=self.root, capture_output=True, encoding="utf8",
                               env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "LACHING_VM": "Dev Box"})
         self.assertIn("'Dev Box' is ready", done.stdout)
+
+    def test_silent_255_explains_the_uncertainty_without_replaying_the_command(self):
+        path = self.bin / "prlctl"
+        count = self.root / "calls"
+        path.write_text(f'#!/bin/sh\necho called >> "{count}"\nexit 255\n', "utf8")
+        path.chmod(0o755)
+        for capture in (True, False):
+            with self.subTest(capture=capture), mock.patch.dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}"):
+                count.write_text("", "utf8")
+                with io.TextIOWrapper(io.BytesIO(), encoding="utf8") as stream, redirect_stderr(stream):
+                    done = vm.prlctl_exec(["Windows 11", "private-argument"], capture=capture)
+                    stream.flush()
+                    self.assertEqual(stream.buffer.getvalue().decode(), "" if capture else done.stderr)
+                self.assertEqual(count.read_text().splitlines(), ["called"])
+                self.assertEqual((done.returncode, done.stdout), (255, ""))
+                self.assertIn("255 without output", done.stderr)
+                self.assertIn("may have run", done.stderr)
+                self.assertIn("before retrying", done.stderr)
+                self.assertNotIn("private-argument", done.stderr)
+
+    def test_other_exits_keep_their_output(self):
+        path = self.bin / "prlctl"
+        with mock.patch.dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}"):
+            for code, out, err in ((0, "", ""), (1, "", ""), (255, "", "refused"), (255, "started", "")):
+                with self.subTest(code=code, out=out, err=err):
+                    path.write_text(f'#!/bin/sh\nprintf "{out}"\nprintf "{err}" >&2\nexit {code}\n', "utf8")
+                    path.chmod(0o755)
+                    done = vm.prlctl_exec(["Windows 11", "cmd"], capture=True)
+                    self.assertEqual((done.returncode, done.stdout, done.stderr), (code, out, err))
 
     def test_a_lost_job_is_tried_again(self):
         count = self.root / "count"

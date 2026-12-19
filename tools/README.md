@@ -1367,6 +1367,10 @@ Without prlctl or the VM it says so in one line and exits 3. One run at a time o
 another waits, naming the run it waits for (its command and checkout); `status` names it and exits 4, so a caller can
 skip instead.
 
+If `prlctl exec` returns 255 without output, `vm.sh` reports the failure and leaves the exit code at 255. Check Windows
+for a running job and any changes it made before retrying. For example, after a smoke check, look for a build in progress
+or a registered test package. The runner cannot tell whether the command started, so it leaves the retry to you.
+
 `laching/tools/windows/vm.sh build` mirrors the working tree (what git sees, uncommitted changes and submodules
 included) into a Windows VM in Parallels Desktop and builds the app there, Debug, for the VM's own platform
 (`vm.sh build x64 ARM64` for both, which the app's Windows workflow builds anyway), so a Mac change is ported and built
