@@ -737,14 +737,19 @@ a build that ends `FAILED` or `INVALID`. A version's copyright and release type 
 ### `store/import.py`
 
 A Partner Center import folder, always in parts of at most 20 MB and 6 languages (`partN/`, imported one after another:
-one big import fails).
+one big import fails). The optional `ms.whatsnew` field holds the public release notes (up to 1,500 characters,
+including line breaks). Languages without that field go in separate parts that omit the `ReleaseNotes` row.
+An empty cell would erase the saved translation.
 
 ### `store/push-microsoft.py`
 
 The Microsoft Store through the Partner Center submission API (`push-microsoft.py status|prepare|commit`: the bundle,
 the listing text, screenshots and art into a new submission from the last published one, dry run without `--apply`;
 `store.microsoft.storeId`; the credentials of one Entra application for every app of the account, set up as
-`store/microsoft-api-setup.md` says).
+`store/microsoft-api-setup.md` says). The `text` step includes `ms.whatsnew`. To change just the public notes on
+existing languages in a new draft, preview `prepare --only release-notes` and check which languages change.
+Add `--apply` to save and read them back. Repeat the comparison with `verify-notes ID [lang ...]` before certification.
+The separate `--notes FILE` option supplies private certification instructions.
 
 ### `store/push-google.py`
 

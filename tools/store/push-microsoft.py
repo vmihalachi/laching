@@ -4,6 +4,8 @@ Connect's).
 
 Usage (from the app's root):
   python3 laching/tools/store/push-microsoft.py status
+  python3 laching/tools/store/push-microsoft.py verify-notes ID [lang ...]
+  python3 laching/tools/store/push-microsoft.py prepare --only release-notes [--apply] [lang ...]
   python3 laching/tools/store/push-microsoft.py prepare --bundle <.msixbundle> [--only package,text,screenshots,art]
                                                         [--notes FILE] [--replace-pending] [--apply] [lang ...]
   python3 laching/tools/store/push-microsoft.py commit [--no-wait]
@@ -12,7 +14,8 @@ prepare  starts a submission (Partner Center copies the last published one: pric
          properties stay), then changes only the parts named in --only (default package,text):
            package      every old package goes, the bundle comes in (its version must be higher)
            text         title, description, short description, features, search terms, copyright, developer
-                        (`store.microsoft.publisher`), and each screenshot's caption, from `store.dir`/<lang>.md
+                        (`store.microsoft.publisher`), each screenshot's caption and optional ms.whatsnew
+           release-notes  just ms.whatsnew on existing languages. Missing notes keep the saved text.
            screenshots  `store.microsoft.screenshots`/<lang>/*.png replace the listing's screenshots (opt-in:
                         store-screenshots.py --canvas microsoft --lang all first)
            art          `store.microsoft.art`/*.png replace the poster, box and super hero art (opt-in)
@@ -22,6 +25,7 @@ prepare  starts a submission (Partner Center copies the last published one: pric
          commit.
 commit   sends the pending submission to certification and waits for PreProcessing or CommitFailed.
 status   prints the pending and the last published submission, with errors and certification reports.
+verify-notes compares the selected submission with the supplied public release notes without writing anything.
 
 The app is `store.microsoft.storeId` (its Store ID); each language wants as many screenshots and captions as
 `store.microsoft.shots` names. Every package in the bundle must be a Native AOT build holding its executable.
@@ -60,7 +64,7 @@ ART = {  # submission API image type -> file in art/ (import.py's three slots)
     "StoreLogoSquare": "box-art.png",  # 1:1 box art
     "PromotionalArt16x9": "super-hero-art.png",  # 16:9 super hero art
 }
-PARTS = ("package", "text", "screenshots", "art")
+PARTS = ("package", "text", "screenshots", "art", "release-notes")
 BLOCK = 4 * 1024 * 1024  # Azure Put Block size the oldest SAS versions accept
 CREDENTIALS = Path.home() / ".partnercenter" / "credentials.json"
 
@@ -147,7 +151,7 @@ class Plan:
     def build(self):
         if "package" in self.parts:
             self.package()
-        if self.parts & {"text", "screenshots", "art"}:
+        if self.parts & {"text", "screenshots", "art", "release-notes"}:
             self.listings()
         if self.notes is not None and self.notes != (self.sub.get("notesForCertification") or ""):
             self.log("Notes for certification: replace")
@@ -177,26 +181,40 @@ class Plan:
     def listings(self):
         count = self.store.count
         for lang in self.langs:
+            fields = self.store.fields(lang)
+            if self.parts == {"release-notes"} and "ms.whatsnew" not in fields:
+                continue
             key = self.listing_key(lang)
             listings = self.sub["listings"]
+            if self.parts == {"release-notes"}:
+                if key not in listings or not isinstance(listings[key].get("baseListing"), dict):
+                    self.problems.append(f"{key}: release notes need an existing listing")
+                    continue
+                self.release_notes(key, listings[key]["baseListing"], fields)
+                continue
             if key not in listings:
                 self.log(f"{key}: add the language")
                 listings[key] = {"baseListing": {"images": []}, "platformOverrides": {}}
             base = listings[key].setdefault("baseListing", {})
             base.setdefault("images", [])
-            fields = self.store.fields(lang)
             captions = lines(fields, "ms.captions")
             if "text" in self.parts or "screenshots" in self.parts:
                 if len(captions) != count:
                     self.problems.append(f"{lang}: {len(captions)} captions in ms.captions, want {count}")
             if "text" in self.parts:
                 self.text(key, base, fields)
+                self.release_notes(key, base, fields)
             if "screenshots" in self.parts:
                 self.screenshots(lang, key, base, captions)
             elif "text" in self.parts:
                 self.captions(key, base, captions)
             if "art" in self.parts:
                 self.art(key, base)
+
+    def release_notes(self, key, base, fields):
+        if "ms.whatsnew" in fields and fields["ms.whatsnew"] != base.get("releaseNotes"):
+            self.log(f"{key}: update releaseNotes")
+            base["releaseNotes"] = fields["ms.whatsnew"]
 
     def text(self, key, base, fields):
         want = {
@@ -389,8 +407,26 @@ def cmd_status(api, store, args):
         describe(api.submission(published), "Last published")
 
 
+def verify_notes(api, store, submission_id, langs):
+    expected = {lang.lower(): fields["ms.whatsnew"] for lang in langs
+                if "ms.whatsnew" in (fields := store.fields(lang))}
+    if not expected:
+        sys.exit("No ms.whatsnew fields to verify in the selected languages.")
+    saved = api.submission(submission_id)
+    if str(saved.get("id")) != str(submission_id):
+        sys.exit("Partner Center returned a different submission.")
+    actual = {key.lower(): listing.get("baseListing", {}).get("releaseNotes")
+              for key, listing in saved.get("listings", {}).items()}
+    different = [key for key, value in expected.items() if actual.get(key) != value]
+    if different:
+        sys.exit(f"Submission {submission_id}: release notes do not match for {', '.join(different)}.")
+    print(f"Submission {submission_id}: release notes match for {', '.join(expected)}.")
+
+
 def cmd_prepare(api, store, args):
     parts = set(args.only.split(","))
+    if "release-notes" in parts and (len(parts) != 1 or args.notes or args.bundle or args.replace_pending):
+        sys.exit("Use --only release-notes alone, without --notes, --bundle or --replace-pending.")
     bundle = Path(args.bundle) if args.bundle else None
     if "package" in parts:
         if not bundle or not bundle.exists():
@@ -428,6 +464,9 @@ def cmd_prepare(api, store, args):
     updated = plan.build()
     if plan.problems:
         sys.exit("\nProblems:\n" + "\n".join(f"  {p}" for p in plan.problems))
+    if parts == {"release-notes"} and updated == base:
+        print("Release notes unchanged. No submission needed.")
+        return
     if args.apply:
         if pending:
             print(f"Deleting the pending submission {pending}")
@@ -436,6 +475,8 @@ def cmd_prepare(api, store, args):
         print(f"Created {base.get('friendlyName') or base['id']} ({base['id']})")
         plan = Plan(store, base, parts, args.langs, bundle, bundle_version, notes)
         updated = plan.build()
+        if plan.problems:
+            sys.exit("Created draft differs from the preview. Nothing uploaded or saved.\n" + "\n".join(plan.problems))
     print(f"Visibility {updated.get('visibility')}, publish {updated.get('targetPublishMode')} (unchanged)")
     if not args.apply:
         size = sum(p.stat().st_size for p in plan.files.values())
@@ -447,6 +488,8 @@ def cmd_prepare(api, store, args):
             print(f"Uploading {len(plan.files)} files ({archive.stat().st_size // 2**20} MB)")
             api.upload(base["fileUploadUrl"], archive)
     api.request("PUT", f"/applications/{store.app_id}/submissions/{base['id']}", updated)
+    if parts & {"text", "release-notes"} and any("ms.whatsnew" in store.fields(lang) for lang in args.langs):
+        verify_notes(api, store, base["id"], args.langs)
     print("Saved. Look at it in Partner Center without editing it, then: "
           "python3 laching/tools/store/push-microsoft.py commit")
 
@@ -478,6 +521,9 @@ def main(argv=None, client=Client):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="the pending and last published submissions")
+    verify = sub.add_parser("verify-notes", help="compare saved public release notes with ms.whatsnew")
+    verify.add_argument("submission", type=int)
+    verify.add_argument("langs", nargs="*", default=store.langs)
     prepare = sub.add_parser("prepare", help="create and fill a submission (dry run without --apply)")
     prepare.add_argument("--bundle", help="the .msixbundle to upload")
     prepare.add_argument("--only", default="package,text", help=f"comma-separated: {', '.join(PARTS)}")
@@ -488,15 +534,22 @@ def main(argv=None, client=Client):
     commit = sub.add_parser("commit", help="send the pending submission to certification")
     commit.add_argument("--no-wait", action="store_true", help="don't wait for PreProcessing or CommitFailed")
     args = parser.parse_args(argv)
+    if args.command in {"prepare", "verify-notes"}:
+        if not set(args.langs) <= set(store.langs) or len(set(args.langs)) != len(args.langs):
+            parser.error(f"choose distinct languages from {' '.join(store.langs)}")
     if args.command == "prepare":
         parts = set(args.only.split(","))
-        if parts - set(PARTS) or not set(args.langs) <= set(store.langs):
+        if parts - set(PARTS):
             parser.error(f"--only takes {', '.join(PARTS)}; languages are {' '.join(store.langs)}")
     if not store.app_id:
         sys.exit("push-microsoft: companion.json has no store.microsoft.storeId (Partner Center > the app > Product "
                  "identity > Store ID)")
     try:
-        {"status": cmd_status, "prepare": cmd_prepare, "commit": cmd_commit}[args.command](client(store.app_id), store, args)
+        api = client(store.app_id)
+        if args.command == "verify-notes":
+            verify_notes(api, store, str(args.submission), args.langs)
+        else:
+            {"status": cmd_status, "prepare": cmd_prepare, "commit": cmd_commit}[args.command](api, store, args)
     except ApiError as e:
         sys.exit(str(e))
     return 0

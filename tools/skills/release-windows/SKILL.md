@@ -107,6 +107,11 @@ the `ms.*` fields against the Store's limits.
 
 ## 7. Partner Center
 
+Put each language's public release notes in its `ms.whatsnew` block (up to 1,500 characters). Both a full import and
+the API's `text` step keep the existing notes where the field is absent. For a new draft changing just the public
+notes, preview `prepare --only release-notes` and check which languages would change. This requires existing listings.
+Keep private testing instructions in a separate scratch file.
+
 **Through the API** (`laching/tools/store/push-microsoft.py`; the credentials are the user's to set up, never yours:
 `laching/tools/store/microsoft-api-setup.md`). Write the notes for certification to a scratch file (what changed, how to
 reach the app: the notification area icon, no sign-in needed), then:
@@ -114,6 +119,7 @@ reach the app: the notification area icon, no sign-in needed), then:
 ```sh
 python3 laching/tools/store/push-microsoft.py prepare --bundle <.msixbundle> --notes <notes.txt> [--only package,text,screenshots,art]
 python3 laching/tools/store/push-microsoft.py prepare ... --apply   # creates the submission, uploads, saves; doesn't send it
+python3 laching/tools/store/push-microsoft.py verify-notes ID      # compare saved release notes before certification
 python3 laching/tools/store/push-microsoft.py commit                # sends it to certification: the owner's call
 python3 laching/tools/store/push-microsoft.py status                # progress, errors, certification reports
 ```

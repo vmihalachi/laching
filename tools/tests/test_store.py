@@ -223,6 +223,13 @@ class StoreTests(FixtureAppTestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("de: 2 problem(s)", result.stdout)
 
+    def test_microsoft_release_notes_are_optional_multiline_and_limited(self):
+        source = self.listing.fields("en")
+        for value, error in (("x" * 1498 + "\ny", None), ("x" * 1501, "1501 > 1500 characters"), ("  ", "empty")):
+            with self.subTest(length=len(value)):
+                problems = check.check(self.listing, {**source, "ms.whatsnew": value}, source)
+                self.assertEqual(problems, [f"ms.whatsnew: {error}"] if error else [])
+
     def enable_ios(self):
         path = self.root / "companion.json"
         config = json.loads(path.read_text("utf8"))
@@ -1166,7 +1173,25 @@ class StoreTests(FixtureAppTestCase):
         self.assertEqual(values["DevStudio"], ["Fixture Studio"] * 3)
         self.assertEqual(values["DesktopScreenshot1"][1], "part1/it/1.png")
         self.assertEqual(values["DesktopScreenshotCaption2"][2], "Einstellungen")
+        self.assertNotIn("ReleaseNotes", values)
         self.assertTrue((out / "part1" / "art" / "box-art.png").exists())
+
+        notes = {"en": 'First, "second"\nThird', "de": "Ein neuer Tag."}
+        for lang, value in notes.items():
+            with (store / f"{lang}.md").open("a", encoding="utf8") as file:
+                file.write(f"\n### What's new `ms.whatsnew`\n\n```text\n{value}\n```\n")
+        # An empty cell would erase the existing Italian translation. Give it a CSV without the row.
+        for _ in range(2):
+            subprocess.run(result.args, check=True, capture_output=True, env={**os.environ, "COMPANION_ROOT": str(self.root)})
+            with open(out / "part1" / "listings.csv", encoding="utf-8-sig", newline="") as file:
+                rows = list(csv.reader(file))
+            self.assertEqual(rows[0][4:], list(notes))
+            self.assertIn(["ReleaseNotes", "3", "Text", "", *notes.values()], rows)
+            with open(out / "part2" / "listings.csv", encoding="utf-8-sig", newline="") as file:
+                rows = list(csv.reader(file))
+            self.assertEqual(rows[0][4:], ["it"])
+            self.assertNotIn("ReleaseNotes", [row[0] for row in rows])
+            self.assertTrue((out / "part2" / "it" / "1.png").exists())
 
     def test_import_always_splits_into_parts(self):
         store = self.root / "store-listing"
