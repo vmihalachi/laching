@@ -734,6 +734,20 @@ iPhone and iPad screenshots; `--status` reads only). `--build N` attaches a proc
 a build that ends `FAILED` or `INVALID`. A version's copyright and release type follow `store.apple.copyright` and
 `store.apple.releaseType` when they are set; without one, the version keeps its own.
 
+For versioned App Review instructions, set `store.apple.review.templates` to the paths under `store.dir` keyed by
+`MAC_OS` and/or `IOS`. Start each template with `# App Review MAC_OS` or `# App Review IOS`. The remaining text must
+contain both `{version}` and `{build}`. Keep it free of contacts, credentials and private details. The tool reads the
+selected archive and checks its embedded app, platform and bundle ID. It refuses to mix platforms in one push.
+
+```sh
+python3 laching/tools/store/push.py --archive <Mac.xcarchive> --only text,review --wait-build
+python3 laching/tools/store/push.py --archive <iOS.xcarchive> --only ios-text,review --wait-build
+```
+
+Add `--create` for a new version. Review the preview before `--apply`. The tool checks the attachment, writes only
+the notes field of the review details and reads it back. A replacement archive supplies a new build number.
+Without templates the existing `store.apple.review.notes` file still works.
+
 ### `store/import.py`
 
 A Partner Center import folder, always in parts of at most 20 MB and 6 languages (`partN/`, imported one after another:

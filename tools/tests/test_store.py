@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import os
+import plistlib
 import socket
 import subprocess
 import sys
@@ -696,6 +697,128 @@ class StoreTests(FixtureAppTestCase):
 
     def test_the_review_notes_come_from_their_block(self):
         self.assertEqual(push.review_notes(self.listing), "Fixture lives in the menu bar. Click it for a line.")
+
+    def review_archive(self, platform, version, build):
+        root = self.root / f"{platform}-{build}.xcarchive"
+        bundle = "Applications/Fixture.app"
+        properties = dict(CFBundleIdentifier="app.fixture", CFBundleVersion=build, CFBundleShortVersionString=version)
+        folder = root / "Products" / bundle
+        if platform == "MAC_OS":
+            folder /= "Contents"
+        folder.mkdir(parents=True)
+        (root / "Info.plist").write_bytes(plistlib.dumps({
+            "ApplicationProperties": dict(properties, ApplicationPath=bundle)}))
+        (folder / "Info.plist").write_bytes(plistlib.dumps(dict(
+            properties, DTPlatformName="macosx" if platform == "MAC_OS" else "iphoneos")))
+        return root
+
+    def enable_templates(self):
+        self.enable_ios()
+        for platform, task in (("MAC_OS", "Menu bar"), ("IOS", "Rotate")):
+            path = self.listing.dir / f"{platform}.md"
+            path.write_text(f"# App Review {platform}\n\n{task} {{version}} ({{build}})", encoding="utf-8")
+            self.listing.review_templates[platform] = path
+
+    def test_archive_validates_bundle_platform_and_template_without_logging_contents(self):
+        self.enable_templates()
+        path = self.review_archive("IOS", "1.1", "15")
+        artifact = push.apple_review.archive(path, "app.fixture")
+        self.assertEqual(artifact.label, "IOS 1.1 (15)")
+        self.assertEqual(push.apple_review.instructions(self.listing, artifact), "Rotate 1.1 (15)")
+        with self.assertRaises(ValueError):
+            push.apple_review.archive(path, "app.other")
+        notes = self.listing.review_templates["IOS"]
+        for body in ("# App Review MAC_OS\n{version} {build}", "# App Review IOS\n{version} (14)",
+                     "# App Review IOS\n{version} {build} {contact}", "# App Review IOS\n{version} {build}" + "x" * 4000):
+            notes.write_text(body, encoding="utf8")
+            with self.assertRaises(ValueError) as raised:
+                push.apple_review.instructions(self.listing, artifact)
+            self.assertNotIn(body, str(raised.exception))
+        notes.unlink()
+        with self.assertRaisesRegex(ValueError, "missing"):
+            push.apple_review.instructions(self.listing, artifact)
+        plist = path / "Info.plist"
+        info = plistlib.loads(plist.read_bytes())
+        info["ApplicationProperties"]["CFBundleVersion"] = "16"
+        plist.write_bytes(plistlib.dumps(info))
+        with self.assertRaisesRegex(ValueError, "archive"):
+            push.apple_review.archive(path, "app.fixture")
+
+    def test_template_cli_rejects_missing_stale_or_cross_platform_arguments_before_connecting(self):
+        self.enable_templates()
+        path = str(self.review_archive("IOS", "1.1", "15"))
+        for flags in (["--version", "1.1", "--only", "review"],
+                      ["--archive", path, "--only", "text,review"],
+                      ["--archive", path, "--only", "ios-text,review", "--version", "1.2"],
+                      ["--archive", path, "--only", "review", "--build", "14"]):
+            with self.subTest(flags=flags), mock.patch.object(push, "load", return_value=self.listing), \
+                    mock.patch.object(push, "Client") as client, mock.patch.object(sys, "argv", ["push.py", *flags]), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                push.main()
+            client.assert_not_called()
+
+    def test_review_uses_only_the_selected_draft_and_build_then_verifies_the_saved_notes(self):
+        self.enable_templates()
+        api, mac = self.setup_app()
+        ios = self.add_ios_version(api)
+        old = api.add("appStoreReviewDetails", {"notes": "private", "contactEmail": "private"}, ios["id"])
+        attached = {}
+        original = api.request
+
+        def request(method, path, body=None):
+            if path.endswith("/build"):
+                version = path.split("/")[3]
+                if method == "PATCH":
+                    api.calls.append((method, path))
+                    attached[version] = body["data"]
+                return {"data": attached.get(version)}
+            return original(method, path, body)
+
+        api.request = request
+        for platform, version, number, entry, page in (
+                ("MAC_OS", "1.0.2", "32", mac, "Menu bar"), ("IOS", "1.0.2", "15", ios, "Rotate"),
+                ("IOS", "1.0.3", "16", ios, "Rotate")):
+            entry["attributes"]["versionString"] = version
+            api.add("builds", {"platform": platform, "version": number, "processingState": "VALID"}, self.listing.app_id)
+            path = self.review_archive(platform, version, number)
+            for mode in ("preview", "apply", "repeat"):
+                api.calls.clear()
+                args = ["push.py", "--only", "review", "--archive", str(path)]
+                if mode != "preview":
+                    args += ["--apply"]
+                with mock.patch.object(push, "load", return_value=self.listing), \
+                        mock.patch.object(check, "run", return_value=True), mock.patch.object(push, "Client", return_value=api), \
+                        mock.patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as output:
+                    push.main()
+                log = output.getvalue()
+                self.assertIn(f"{platform} {version} ({number})", log)
+                self.assertNotIn("private", log)
+                self.assertNotIn(f"{page} {version}", log)
+                writes = [c for c in api.calls if c[0] != "GET"]
+                if mode in ("preview", "repeat"):
+                    self.assertFalse(writes)
+                    self.assertIn("unchanged" if mode == "repeat" else "review notes", log)
+                else:
+                    self.assertIn("saved review notes verified", log)
+                    saved, = api.children("appStoreReviewDetails", entry["id"])
+                    self.assertEqual(saved["attributes"]["notes"], f"{page} {version} ({number})")
+            self.assertEqual(old["attributes"]["contactEmail"], "private")
+            if platform == "MAC_OS":
+                self.assertEqual(old["attributes"]["notes"], "private")
+            else:
+                self.assertEqual(api.children("appStoreReviewDetails", mac["id"])[0]["attributes"]["notes"],
+                                 "Menu bar 1.0.2 (32)")
+
+    def test_review_reports_stale_readback_and_redacts_error_responses(self):
+        api, mac = self.setup_app()
+        api.add("appStoreReviewDetails", {"notes": "old"}, mac["id"])
+        for error in (None, push.ApiError("secret reviewer details")):
+            output = []
+            sync = push.Sync(self.listing, api, apply=True, log=output.append)
+            with mock.patch.object(api, "update", side_effect=error):
+                sync.review(mac)
+            self.assertTrue(sync.problems)
+            self.assertNotIn("secret", str(output + sync.problems))
 
     def test_without_review_notes_or_an_iap_note_and_shot_app_store_connect_keeps_its_own(self):
         self.listing.review_notes.unlink()

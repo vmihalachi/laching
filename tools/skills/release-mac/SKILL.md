@@ -12,7 +12,7 @@ App Review thread in App Store Connect before starting a new build for a version
 
 Distribution is the Mac App Store only (and TestFlight from the same upload): no DMG, no notarization. A universal app
 (`store.apple.ios` set) has an iPhone and iPad version with its own version number: that one is the `release-ios`
-skill, and the two never share a version number.
+skill. Check each platform independently even when their marketing versions match.
 
 ## Go-ahead
 
@@ -104,7 +104,9 @@ where the app's rules allow.
    `--only <shot>[,<shot>]` (a window, in both appearances, or a capture's full name): just those windows are captured
    and their images replaced, the others kept; a language whose folder lacks the rest stops the run before any capture,
    to be rendered whole.
-3. **Push** right after the upload, without waiting for the email:
+3. **Push** right after the upload, without waiting for the email. When `store.apple.review.templates` is set,
+   replace `--version <v> --create --build <n>` below with `--archive <Mac.xcarchive> --create`. The archive supplies
+   both numbers. Check the Mac instructions and the selected build in the preview and the saved notes after applying.
    `python3 <store.dir>/apple/push.py --version <v> --create --build <n> --wait-build --only text,iap,screenshots,review`
    waits until App Store Connect has processed the build (it asks every 30 seconds, for up to 30 minutes;
    `--wait-build=45` for longer), so run it in the background, and prints the plan (drop `screenshots` when step 2
@@ -117,7 +119,8 @@ where the app's rules allow.
    language's text, the in-app purchases' text and the screenshots. `--status --version <v>` reads what App Store
    Connect has and still needs. Without an API key (`ASC_KEY_ID`, `ASC_ISSUER_ID`, the `.p8`), the owner pastes by
    hand from the same files; never handle the key yourself.
-4. **Review notes** (`store.apple.review.notes`): update them when behavior changed (the `review` part pushes them);
+4. **Review notes** (`store.apple.review.templates.MAC_OS`, or `store.apple.review.notes` without templates):
+   update them when behavior changed (the `review` part pushes them);
    reply in the Resolution Center thread when App Review asked something. The in-app purchases go in the submission
    when they're new or their text changed; a new one must be Ready to Submit. A changed text is a new version of the
    purchase, live only once reviewed: `--status` names a purchase whose newest text has still to be submitted, and

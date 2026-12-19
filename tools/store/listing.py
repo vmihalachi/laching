@@ -119,6 +119,7 @@ class Listing:
         self.preview_type = apple.get("previewType", "DESKTOP")
         review = apple.get("review", {})
         self.review_notes = self.dir / review.get("notes", "app-review.md")
+        self.review_templates = {platform: self.dir / file for platform, file in review.get("templates", {}).items()}
         self.review_shots = config.root / review["shots"] if review.get("shots") else None
         self.review_size = tuple(review.get("size", (1440, 900)))
         self.review_background = review.get("background", "FFFFFF")
