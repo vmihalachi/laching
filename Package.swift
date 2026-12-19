@@ -44,7 +44,14 @@ let package = Package(
             name: "LachingCompanionUI",
             dependencies: ["LachingCompanion", "LachingCore", "LachingSystem", "LachingShell", "LachingStore"]),
         .target(name: "LachingStore", dependencies: ["LachingCore"]),
-        .target(name: "LachingTesting", dependencies: ["LachingCore", "LachingStore", "LachingCompanion"]),
+        .target(
+            name: "LachingTesting",
+            dependencies: [
+                "LachingCore", "LachingStore", "LachingCompanion",
+                .target(name: "LachingCompanionUI", condition: .when(platforms: [.macOS])),
+                .target(name: "LachingShell", condition: .when(platforms: [.macOS])),
+                .target(name: "LachingSystem", condition: .when(platforms: [.macOS])),
+            ]),
         .testTarget(name: "LachingCoreTests", dependencies: ["LachingCore", "LachingTesting"]),
         .testTarget(
             name: "LachingCompanionTests", dependencies: ["LachingCompanion", "LachingCore", "LachingTesting"],

@@ -43,6 +43,7 @@
         public let coordinator: CompanionCoordinator
         public let signals: SignalHub
         public let purchases: PurchaseStore
+        public let reviews: CompanionReviews
         public let roles: WindowRoles<Window>
         public let configuration: CompanionAppConfiguration
 
@@ -119,6 +120,7 @@
             coordinator = CompanionCoordinator(
                 settings: settings, bank: bank, language: voices.languageCode, clock: clock, idle: idle, busy: busy,
                 calendar: calendar, seed: seed)
+            reviews = CompanionReviews(settings: settings, clock: clock, calendar: { [coordinator] in coordinator.calendar })
             performer = DeliveryPerformer(
                 bank: bank, speaker: speaker, chime: chime, voices: voices, post: { [notifier] line in notifier.post(line: line) },
                 schedule: schedule)
@@ -166,7 +168,13 @@
 
         /// The menu bar item's right-click menu; `CompanionMenus.menuBar` over `menuCopy` by default.
         open func menuBarMenu() -> NSMenu {
-            CompanionMenus.menuBar(self, copy: menuCopy)
+            let menu = CompanionMenus.menuBar(self, copy: menuCopy)
+            if let title = reviews.title {
+                menu.insertItem(
+                    ActionItem(title) { [weak reviews] in reviews?.leaveReview() },
+                    at: max(0, menu.numberOfItems - 2))
+            }
+            return menu
         }
 
         /// The desktop character's right-click menu; `CompanionMenus.desktop` over `menuCopy` by default.

@@ -13,6 +13,7 @@ using Laching.Companion.Shell.Speech;
 using Laching.Core.Scheduling;
 using Laching.Core.Settings;
 using Laching.Core.Store;
+using static Laching.Testing.Conformance.ConformanceSupport;
 
 namespace Laching.Companion.Shell.Tests.App;
 
@@ -95,34 +96,24 @@ public sealed class CompanionAppModelTests
     /// <summary>The fixture's single lines: no tunes, no jokes in beats, so every delivery is one spoken line.</summary>
     private static readonly PhraseBank Lines = new(Fixture.Bank.Phrases.Where(p => p.Kind is PhraseKind.Line));
 
-    private MockClock clock = null!;
-    private MockIdle idle = null!;
-    private MockBusy busy = null!;
+    private CompanionModelFixture<FixtureWindow> fixture = null!;
+    private MockClock clock => fixture.Clock;
+    private MockIdle idle => fixture.Idle;
+    private MockBusy busy => fixture.Busy;
     private CompanionSettings settings = null!;
-    private FakeSpeaker speaker = null!;
-    private FakeChime chime = null!;
-    private FakeNotifier notifier = null!;
-    private FakeHost<FixtureWindow> host = null!;
-    private ManualTimers timers = null!;
-
-    /// <summary>Monday 2026-09-28 at the given UTC time: inside the default active hours.</summary>
-    private static DateTimeOffset Monday(int hour, int minute = 0) => new(2026, 9, 28, hour, minute, 0, TimeSpan.Zero);
+    private FakeSpeaker speaker => fixture.Speaker;
+    private FakeChime chime => fixture.Chime;
+    private FakeNotifier notifier => fixture.Notifier;
+    private FakeHost<FixtureWindow> host => fixture.Host;
+    private ManualTimers timers => fixture.Timers;
 
     private FixtureModel MakeModel(PhraseBank? bank = null, Action<CompanionSettings>? configure = null)
     {
-        clock = new MockClock(Monday(10));
-        idle = new MockIdle();
-        busy = new MockBusy();
-        settings = new CompanionSettings(new InMemorySettingsStore(), Fixture.Defaults) { HasCompletedOnboarding = true };
+        fixture = new CompanionModelFixture<FixtureWindow>(Catalog);
+        settings = new CompanionSettings(fixture.Store, Fixture.Defaults) { HasCompletedOnboarding = true };
         configure?.Invoke(settings);
-        speaker = new FakeSpeaker();
-        chime = new FakeChime();
-        notifier = new FakeNotifier();
-        timers = new ManualTimers();
-        host = new FakeHost<FixtureWindow>(timers);
-        var signals = new SignalHub(idle, busy, null, null, null, null, timers);
-        var purchases = new PurchaseStore(Catalog, new MockStoreBackend(Catalog), new InMemorySettingsStore());
-        return new FixtureModel(settings, bank ?? Lines, host, clock, idle, busy, speaker, chime, notifier, signals, purchases);
+        return new FixtureModel(
+            settings, bank ?? Lines, host, clock, idle, busy, speaker, chime, notifier, fixture.Signals, fixture.Purchases, fixture.TimeZone);
     }
 
     /// <summary>Ticks once a minute for <paramref name="minutes"/>.</summary>
@@ -631,6 +622,56 @@ public sealed class CompanionAppModelTests
     // Menus
 
     private static IReadOnlyList<string> Titles(IReadOnlyList<MenuItem> menu) => menu.Select(item => item.Title).ToArray();
+
+    [Fact]
+    public void ReviewVisitsFollowTheCurrentZoneAndStopBeforeOpening()
+    {
+        var model = MakeModel(configure: s => s.HasCompletedOnboarding = false);
+        var opened = 0;
+        var due = new List<bool>();
+        model.Reviews.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CompanionReviews.IsDue)) due.Add(model.Reviews.IsDue);
+        };
+        model.Reviews.Configure("Rate", () =>
+        {
+            Assert.True(model.Reviews.Lifecycle.IsStopped);
+            opened++;
+        }, countsVisits: true);
+        clock.AdvanceMinutes(-2880);
+        model.Reviews.HomeOpened();
+        clock.AdvanceMinutes(2880);
+        settings.HasCompletedOnboarding = true;
+        foreach (var hours in new[] { -11, -11, 0, 14 })
+        {
+            model.TimeZoneChanged(TimeZoneInfo.CreateCustomTimeZone($"Zone{hours}", TimeSpan.FromHours(hours), "Test", "Test"));
+            model.Reviews.HomeOpened();
+        }
+        Assert.Equal([false, false, false, true], due);
+        Assert.Equal(0, opened);
+        var menu = model.MenuBarMenu();
+        Assert.Equal(["Rate", "", "Quit"], Titles(menu).TakeLast(3));
+        Assert.IsType<MenuItem.Command>(menu[^3]).Invoke();
+        Assert.Equal(1, opened);
+        Assert.False(due[^1]);
+        Assert.True(new ReviewLifecycle(settings.Store).IsStopped);
+    }
+
+    [Fact]
+    public void SampleHomeVisitsDoNotCount()
+    {
+        var model = MakeModel();
+        model.Reviews.Configure("Rate", () => Assert.Fail("No store request"));
+        for (var i = 0; i < 4; i++)
+        {
+            model.Reviews.HomeOpened();
+            clock.AdvanceMinutes(1440);
+        }
+        Assert.False(model.Reviews.IsDue);
+        Assert.False(model.Reviews.Lifecycle.IsStopped);
+        model.Reviews.Dismiss();
+        Assert.True(model.Reviews.Lifecycle.IsStopped);
+    }
 
     [Fact]
     public void TheMenusFollowTheState()
