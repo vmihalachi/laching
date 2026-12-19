@@ -260,6 +260,14 @@ fail when the app drifts from the tools (each rule: `conform.py`'s docstring):
   the hook maps Copilot's own in either shape ([the hook](#hookshookpy)).
 - **Linked skills.** A skill in `.agents/skills` named like one of `tools/skills` is a link to
   `../../laching/tools/skills/<name>`; the app's own words for it go in `.agents/notes/<name>.md`.
+- **App instructions.** Use `owner` for work only the owner can do. `conform` flags the old agent and
+  label names, a StoreKit-only rule in a Windows app, a Copilot SDK comment at odds with `setup-linux.sh`,
+  and a missing npm cache for a landing with an npm lockfile.
+- **Reviewers.** Apps using skills link `review-invariants`, `promote-from-app` and `release-android`
+  (run the latter only for an Android app). Copy or link the two files from
+  `tools/skills/review-invariants/agents/` into `.codex/agents/` (TOML) and `.github/agents/` (Markdown).
+  `conform` checks both against their templates. Refresh copies when bumping. App rules belong in
+  `.agents/review-appendix.md`. See [step 5](../docs/getting-started.md) for the commands.
 - **Skill links.** Link both `.github/skills` and `.junie/skills` to `../.agents/skills`.
 - **`store.microsoft`** is the schema's shape: `shots` and `publisher`, and `storeId` for the submission API.
 - **The shared sections of `AGENTS.md`.** What every app tells its agents the same way (the shared checkout, Laching as
@@ -898,14 +906,19 @@ neither does any stop for 50 minutes after that skip.
 
 `localization`, `add-phrase`, `add-setting`, `conformance`, `voice`, `windows-port`, `release-mac`, `release-ios` (a
 universal app's iPhone and iPad version), `release-windows`, `release-android` (an app with an `android` section: the
-bundle to a Google Play track), `review-invariants`, `landing-copy` (what the landing page says when a platform, store
+bundle to a Google Play track), `promote-from-app` (moving shared code out of consumers), `review-invariants`, `landing-copy` (what the landing page says when a platform, store
 or purchase changes, then `laching-landing check`).
 
 They read the app's prose from its `DESIGN.md` (the character's voice, the glossary, the palette) and from
 `.agents/notes/<skill>.md` when present (voices chosen, the team ID, who reviews which language), and each
 language's conventions from its style guide (`<l10n.styleDir>/<lang>.md`, which `localization` has written before a
 language is translated);
-`review-invariants` adds the app's `.agents/review-appendix.md` to its checklist. Linking them into an app, and the
+`review-invariants` adds the app's `.agents/review-appendix.md` to its checklist. An absent or null
+`review.camera` forbids camera access. A regex allows camera code only in matching repo-relative paths,
+subject to the app's consent rules. Microphone access stays forbidden. The reviewer and Stop hook check
+`hooks.macUI` and optional `hooks.iosUI` against each configured target (`hooks.windowsUI`, `hooks.androidUI`).
+
+Linking them into an app, and the
 links Copilot and Junie find the skills through: [`docs/getting-started.md`](../docs/getting-started.md),
 step 5.
 
@@ -1347,17 +1360,17 @@ jobs:
       tag: ${{ inputs.tag }}
       store: ${{ inputs.store }}
     secrets: inherit   # MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET for a push
-# .github/workflows/windows.yml
+# .github/workflows/windows.yml, with boolean dispatch inputs hosted and all-languages (both default false)
 jobs:
   app:
     uses: vmihalachi/laching/.github/workflows/windows-app.yml@vX.Y.Z
     with:
       hosted: ${{ inputs.hosted }}
-      languages: en,de
+      languages: ${{ inputs.all-languages && 'en,de' || 'en' }}
 ```
 
 **What `languages` costs:** most of a `windows-app.yml` run is its screenshots. The default is `en` alone, one pass over
-every window, and each language a caller names is one more full pass (`contrast` adds a pass in the contrast theme): in
+every window. Select `all-languages` at dispatch for the full list. Each additional language is one full pass (`contrast` adds a pass in the contrast theme): in
 one app's run three languages were 132 shots and about 14 of the run's 24 minutes, so about 44 shots and 5 minutes a
 language there. A language whose pass stopped early costs one more launch of the app, with either `screenshot-run`
 ([`screenshots.ps1`](#windowsscreenshotsps1) for `release`, [`smoke-package.ps1`](#windowssmoke-packageps1) for

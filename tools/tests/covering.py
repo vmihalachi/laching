@@ -57,7 +57,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/release-gate.py": ("test_release_gate",),
     "tools/screens.py": ("test_screens", "test_scripts"),  # screenshots.sh, check-layout-android.py
     "tools/screenshots.sh": ("test_scripts",),
-    "tools/setup-linux.sh": ("test_scripts", "test_setup_linux"),
+    "tools/setup-linux.sh": ("test_conform", "test_scripts", "test_setup_linux"),
     "tools/sim.py": ("test_ci_macos", "test_screens", "test_scripts"),  # ios-destination.py, check-layout-ios.py
     "tools/smoke-release.sh": ("test_ci_macos",),
     "tools/stamps.py": ("test_stamps", "test_scripts"),  # screenshots.sh, check-layout-ios.py and -android.py
@@ -82,6 +82,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     # it shows, the one conform asks for.
     "tools/README.md": ("test_conform",),
     # Read by no test but EVERY's (and, for the kit's package.json, test_release).
+    "tools/skills/review-invariants/agents/*": ("test_conform",),
     "tools/skills/*": (),
     "tools/landing/package.json": ("test_release",),  # copied for release.sh's landing check (test_release.COPIED)
     "tools/landing/*": (),  # verify.sh's @laching/landing check tests it

@@ -24,7 +24,7 @@
                                of the session's ran it (the check at the start of one of its parts, its exit status
                                the command's: no `grep` that names it, no `swift test | tail`), or verify.sh did, which
                                notes the slow checks that ran and passed (naming the script runs nothing); remind once
-                               about porting Mac UI changes to Windows and Android (hooks.macUI/windowsUI/androidUI);
+                               about porting Mac and iOS UI changes (hooks.macUI/iosUI/windowsUI/androidUI);
                                say once per session that the app is linked to a Laching checkout (companion.py link);
                                tell the user once per compaction cycle when the session context is past
                                hooks.longSessionTokens (130k). A fast run past FAST_SECONDS (150 s) is a problem, not
@@ -81,6 +81,7 @@ I18N = None
 SLOW: list = []  # (ran-kind, path pattern, reminder)
 RAN: list = []  # (ran-kind, command pattern) of the app's own slow checks (hooks.slow)
 MAC_UI = None
+IOS_UI = None
 WINDOWS_UI = None
 ANDROID_UI = None
 BIG_LINES = 600  # hooks.bigFileLines; 0 disables
@@ -191,7 +192,7 @@ def link_below():
 
 def setup(root=None):
     """Reads companion.json at `root` ($COMPANION_ROOT, else found from the current directory)."""
-    global ROOT, CONFIG, NAMES, L10N, GUARDED, I18N, SLOW, RAN, MAC_UI, WINDOWS_UI, ANDROID_UI, BIG_LINES, LONG_TOKENS
+    global ROOT, CONFIG, NAMES, L10N, GUARDED, I18N, SLOW, RAN, MAC_UI, IOS_UI, WINDOWS_UI, ANDROID_UI, BIG_LINES, LONG_TOKENS
     global WAIT_SECONDS
     global GIVEN_ROOT
     root = Path(root or companion.find_root())
@@ -272,6 +273,7 @@ def setup(root=None):
             RAN.append((check["name"], check["ran"]))
     SLOW = [(kind, pattern, label) for kind, pattern, label in SLOW if pattern != NEVER]
     MAC_UI = re.compile(CONFIG.get("hooks.macUI")) if CONFIG.get("hooks.macUI") else None
+    IOS_UI = re.compile(CONFIG.get("hooks.iosUI")) if CONFIG.get("hooks.iosUI") else None
     WINDOWS_UI = re.compile(CONFIG.get("hooks.windowsUI")) if CONFIG.get("hooks.windowsUI") else None
     ANDROID_UI = re.compile(CONFIG.get("hooks.androidUI")) if CONFIG.get("hooks.androidUI") else None
     BIG_LINES = int(CONFIG.get("hooks.bigFileLines", BIG_LINES) or 0)
@@ -1480,29 +1482,32 @@ def skips(arguments):
 
 
 def parity_reminder(event, last_edit, last_ran):
-    """Once per batch of Mac UI edits with no Windows (and, with hooks.androidUI, Android) edit since: ask for the
-    port or a reason. Names the ports still missing."""
-    if MAC_UI is None:
+    """Once per batch of Mac or iOS edits, name only configured ports still missing an edit."""
+    sources = {"Mac": MAC_UI, "iOS": IOS_UI}
+    changed = {name: [path for path in last_edit if pattern.search(path)]
+               for name, pattern in sources.items() if pattern is not None}
+    edits = sorted({path for paths in changed.values() for path in paths})
+    if not edits:
         return None
-    mac = [p for p in last_edit if MAC_UI.search(p)]
-    if not mac:
-        return None
-    newest_mac = max(last_edit[p] for p in mac)
-    ports = [("Windows", WINDOWS_UI,
-              f"{NAMES['WINDOWS_DIR']}/{NAMES['WINDOWS_APP']}" if NAMES["WINDOWS_APP"] else "the Windows app")]
+    platforms = " and ".join(name for name, paths in changed.items() if paths)
+    newest = max(last_edit[path] for path in edits)
+    ports = []
+    if WINDOWS_UI is not None:
+        ports.append(("Windows", WINDOWS_UI,
+                      f"{NAMES['WINDOWS_DIR']}/{NAMES['WINDOWS_APP']}" if NAMES["WINDOWS_APP"] else "the Windows app"))
     if ANDROID_UI is not None:
         ports.append(("Android", ANDROID_UI,
                       f"{NAMES['ANDROID_DIR']}/{NAMES['ANDROID_APP']}" if NAMES["ANDROID_DIR"] else "the Android app"))
     missing = [(name, where) for name, pattern, where in ports
-               if max((t for p, t in last_edit.items() if pattern and pattern.search(p)), default=0) < newest_mac]
-    if not missing or last_ran.get("parity-reminded", 0) >= newest_mac:
+               if max((t for p, t in last_edit.items() if pattern.search(p)), default=0) < newest]
+    if not missing or last_ran.get("parity-reminded", 0) >= newest:
         return None
     record(event, "ran", "parity-reminded")
     names = " and ".join(name for name, _ in missing)
     where = " or ".join(where for _, where in missing)
     ports_word = "ports" if len(missing) > 1 else "port"
     skill = " (windows-port skill)" if any(name == "Windows" for name, _ in missing) else ""
-    return (f"You changed Mac UI code ({', '.join(sorted(mac)[:5])}) and nothing under {where} since. "
+    return (f"You changed {platforms} UI code ({', '.join(edits[:5])}) and nothing under {where} since. "
             f"User-visible changes get the {names} {ports_word} in the same change{skill}. "
             f"If this one isn't user-visible or has no {names} counterpart, tell the user that in one line.")
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/vmihalachi/laching/tools/companion.schema.json",
   "title": "companion.json",
-  "description": "A Laching companion app's facts for tools/*: names, paths (relative to the file), languages and the tool settings. tools/companion.py validates it with the subset of JSON Schema used here (type, required, properties, additionalProperties, items, enum, pattern, minItems).",
+  "description": "A Laching companion app's facts for tools/*: names, paths (relative to the file), languages and the tool settings. tools/companion.py validates it with the subset of JSON Schema used here (type, required, properties, additionalProperties, items, enum, pattern, regex format, minItems).",
   "type": "object",
   "required": ["name", "displayName", "bundleId", "laching", "mac", "languages", "l10n"],
   "additionalProperties": false,
@@ -508,6 +508,13 @@
         }
       }
     },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "camera": { "type": ["string", "null"], "format": "regex", "description": "Path regex for camera code, relative to the app root. Omit or set to null to forbid camera access. The microphone is always forbidden." }
+      }
+    },
     "hooks": {
       "type": "object",
       "additionalProperties": false,
@@ -546,9 +553,10 @@
             }
           }
         },
-        "macUI": { "type": ["string", "null"], "description": "A path regex for Mac UI files; editing one reminds of the Windows twin." },
-        "windowsUI": { "type": ["string", "null"], "description": "The same for Windows UI files." },
-        "androidUI": { "type": ["string", "null"], "description": "The same for Android UI files; set, the reminder names Windows and Android." }
+        "macUI": { "type": ["string", "null"], "format": "regex", "description": "Mac UI paths that prompt a check of the configured ports." },
+        "iosUI": { "type": ["string", "null"], "format": "regex", "description": "Optional iOS UI paths that prompt the same check as Mac edits." },
+        "windowsUI": { "type": ["string", "null"], "format": "regex", "description": "Windows UI paths. Enables the Windows parity check." },
+        "androidUI": { "type": ["string", "null"], "format": "regex", "description": "Android UI paths. Enables the Android parity check." }
       }
     }
   }

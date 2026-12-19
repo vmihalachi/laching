@@ -139,8 +139,9 @@ default branch in after the bump lands.
 
 `companion.py bump` pins every `Laching.*` NuGet reference at the release's `LachingVersion` (X.Y.Z or earlier) and
 everything else at the tag. It commits nothing: read each app's diff, build what the release touched, and commit there,
-staging by path only the files `bump` printed as changed (an untracked file stays out), as `Laching X.Y.Z`, on the
-default branch or on a `laching-X.Y.Z` branch for a pull request (the landing page's `@laching/landing` change inside its
+staging by path only the files `bump` printed as changed (an untracked file stays out). Use
+`Laching X.Y.Z: <what changes for this app>` or just `Laching X.Y.Z` when nothing shows. Use the
+default branch or a `laching-X.Y.Z` branch for a pull request (the landing page's `@laching/landing` change inside its
 own repository first). A change that spans Laching and the apps is tried before the release with `companion.py link`
 in each app (`tools/README.md`, *Moving to a release, or trying one first*).
 

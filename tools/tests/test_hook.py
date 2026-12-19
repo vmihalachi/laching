@@ -745,6 +745,26 @@ class StopAndParity(HookTestCase):
         self.hook.setup(self.root)
         self.event = {"session_id": session}
 
+    def test_ios_is_a_source_and_only_configured_ports_are_required(self):
+        self.enable_android()
+        path = self.root / "companion.json"
+        data = json.loads(path.read_text("utf8"))
+        data["hooks"].update(iosUI="^ios/Views/", windowsUI=None, macUI=None)
+        path.write_text(json.dumps(data), "utf8")
+        self.hook.setup(self.root)
+        edits = {"ios/Views/Home.swift": 200.0, "android/app/src/main/kotlin/app/fixture/ui/Home.kt": 150.0}
+        message = self.remind(edits) or ""
+        self.assertIn("iOS UI", message)
+        self.assertIn("Android port", message)
+        self.assertNotIn("Windows", message)
+        self.event = {"session_id": "ported"}
+        edits["android/app/src/main/kotlin/app/fixture/ui/Home.kt"] = 210.0
+        self.assertIsNone(self.remind(edits))
+        data["hooks"]["androidUI"] = None
+        path.write_text(json.dumps(data), "utf8")
+        self.hook.setup(self.root)
+        self.assertIsNone(self.remind({"ios/Views/Home.swift": 220.0}))
+
     def test_android_port_is_named_once_configured(self):
         self.enable_android()
         edits = {"macos/Fixture/Views/SettingsView.swift": 100.0}

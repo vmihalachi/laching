@@ -1466,6 +1466,12 @@ def validate(data, schema: dict | None = None, where: str = "") -> list[str]:
         problems.append(f"{label}: {data!r} is not one of {schema['enum']}")
     if isinstance(data, str) and "pattern" in schema and not re.search(schema["pattern"], data):
         problems.append(f"{label}: {data!r} doesn't match {schema['pattern']}")
+    if isinstance(data, str) and schema.get("format") == "regex":
+        try:
+            if re.compile(data).search(""):
+                problems.append(f"{label}: path expression must not match the empty path")
+        except re.error as error:
+            problems.append(f"{label}: invalid path expression: {error}")
     if _is(data, "number") and "minimum" in schema and data < schema["minimum"]:
         problems.append(f"{label}: {data!r} is below the minimum {schema['minimum']}")
     if isinstance(data, dict):

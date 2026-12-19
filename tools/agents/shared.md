@@ -24,7 +24,12 @@ For local trials use `companion.py link ../laching` then `unlink` before committ
 Use GitHub Issues (`gh issue list`, `gh issue view <n> --comments`). Read the body, comments and listed material.
 Keep settled decisions. Build `idea` items only on user request. `plans/` holds decisions and references only.
 Tick checkboxes as work lands. Open issues for follow-ups, gaps and ideas. Keep them out of files and code comments.
-Follow `docs/issues.md` for milestones, labels and completion. End commits with `Fixes #<n>` when done, otherwise `Refs #<n>`.
+Follow `docs/issues.md` for milestones, labels and completion. Use `owner` for work only the owner can do.
+End commits with `Fixes #<n>` when done, otherwise `Refs #<n>`. Leave trailers to the tool.
+Title a bump `Laching X.Y.Z: <what changes for this app>` or just `Laching X.Y.Z` when nothing shows.
+Track shareable IDE settings. Ignore personal workspaces, caches, shelves and new `.impeccable/` output.
+Include small, safe fixes adjacent to the code you change and mention them in the summary.
+Ask about large, risky, outward-facing or unrelated changes.
 
 ## Sessions
 

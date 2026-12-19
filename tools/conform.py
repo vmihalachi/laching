@@ -22,7 +22,8 @@ conform fails, one line per problem, when the app:
     under the camelCase preToolUse or postToolUse, whose payload isn't the one it reads (COPILOT_TOOL_EVENTS);
   - has a skill in .agents/skills named like one of tools/skills that isn't a link into `<laching.path>/tools/skills/`
     (the app's own words for a skill go in .agents/notes/<skill>.md);
-  - lacks a .github/skills or .junie/skills link to ../.agents/skills;
+  - lacks a .github/skills or .junie/skills link to ../.agents/skills, a required skill or a shared reviewer;
+  - still describes a retired agent, owner label or store policy, or sets up a stale SDK or npm cache;
   - has a `store.microsoft` the schema refuses;
   - has an AGENTS.md that lacks one of Laching's shared sections (tools/agents/shared.md, `{laching}` read as
     laching.path) between its `<!-- laching: <heading> -->` and `<!-- /laching -->` lines, words one differently,
@@ -383,6 +384,9 @@ def link_target(root: Path, name: str) -> str | None:
     """Where the skill at `name` links: git's record of the link (mode 120000), else the file system's (a symlink, or,
     outside a git checkout, the one-line text file a copy without symlinks leaves); None for a folder or a file of its
     own. In a checkout git records every link, so an untracked file (a README) is never one."""
+    path = root / name
+    if path.is_symlink():
+        return path.readlink().as_posix()
     done = companion.git(root, "ls-files", "-s", "--", name)
     entries = [line.split() for line in done.stdout.splitlines()] if done.returncode == 0 else []
     if entries:
@@ -390,13 +394,40 @@ def link_target(root: Path, name: str) -> str | None:
             blob = companion.git(root, "cat-file", "-p", entries[0][1])
             return blob.stdout.strip()
         return None
-    path = root / name
-    if path.is_symlink():
-        return Path(path.readlink()).as_posix()
     if done.returncode != 0 and path.is_file() and path.stat().st_size < 256:
         text = path.read_text("utf-8", errors="replace").strip()
         return text if re.fullmatch(r"[\w./-]+", text) else None
     return None
+
+
+REQUIRED_SKILLS = ("promote-from-app", "release-android", "review-invariants")
+REVIEWERS = (".codex/agents/invariants-reviewer.toml", ".github/agents/invariants-reviewer.agent.md")
+
+
+def review_problems(config: companion.Config, allowed: set[str]) -> list[str]:
+    """Apps with agent skills share the review steps and the entry points that invoke them."""
+    if not any(present(config.root, folder) for folder in (".agents/skills", ".github/skills", ".junie/skills")):
+        return []
+    problems = []
+    laching = config.get("laching.path", "laching").strip("/")
+    for skill in REQUIRED_SKILLS:
+        name = f".agents/skills/{skill}"
+        path = config.root / name
+        if name not in allowed and not (path.exists() or path.is_symlink()):
+            problems.append(f"{name}: missing: ln -s ../../{laching}/tools/skills/{skill} {name}")
+    for name in REVIEWERS:
+        if name in allowed:
+            continue
+        path = config.root / name
+        source = f"tools/skills/review-invariants/agents/{path.name}"
+        target = link_target(config.root, name)
+        if target is not None:
+            if target == f"../../{laching}/{source}":
+                continue
+        elif path.is_file() and path.read_text("utf8") == (TOOLS.parent / source).read_text("utf8"):
+            continue
+        problems.append(f"{name}: missing or changed reviewer: copy {laching}/{source} to {name}")
+    return problems
 
 
 def skill_problems(config: companion.Config) -> list[str]:
@@ -660,6 +691,40 @@ def project_problems(config: companion.Config, files: list[str], allowed: set[st
     return problems
 
 
+def guidance_problems(config: companion.Config, files: list[str], allowed: set[str]) -> list[str]:
+    """Catch obsolete guidance outside the shared sections, including comments in Copilot's setup workflow."""
+    problems = []
+    for name in (AGENTS, ".github/copilot-instructions.md", "docs/issues.md"):
+        path = config.root / name
+        if name in allowed or name not in files or not path.is_file():
+            continue
+        text = path.read_text("utf8")
+        if "context-explorer" in text:
+            problems.append(f"{name}: retired context-explorer agent: use context_explorer")
+        if re.search(r"`manual`\s+(?:is|for|means|\()", text, re.I):
+            problems.append(f"{name}: the label for work only the owner can do is `owner`")
+        if config.get("windows.app") and re.search(r"\b(?:StoreKit only|only StoreKit|StoreKit alone)\b", text, re.I):
+            problems.append(f"{name}: include the Microsoft Store in the platform store exception")
+    for name in files:
+        if name in allowed or not re.fullmatch(r"\.github/workflows/copilot-setup-steps\.ya?ml", name):
+            continue
+        path = config.root / name
+        if not path.is_file():
+            continue
+        setup = path.read_text("utf8")
+        channel = re.search(r"--channel (\d+)\.", (TOOLS / "setup-linux.sh").read_text("utf8"))
+        if channel and any(v != channel[1] for v in re.findall(r"\.NET (\d+)\b", setup)):
+            problems.append(f"{name}: stale .NET SDK in setup instructions: setup-linux.sh installs .NET {channel[1]}")
+        landing = config.get("landing.dir")
+        if landing and (config.root / landing / "package-lock.json").is_file():
+            lock = f"{landing.rstrip('/')}/package-lock.json"
+            code = workflow_code(config.root, name) or ""
+            if not all(re.search(rf"""(?m)^\s*{key}:\s*['"]?{re.escape(value)}['"]?\s*(?:#.*)?$""", code)
+                       for key, value in (("cache", "npm"), ("cache-dependency-path", lock))):
+                problems.append(f"{name}: cache npm using cache-dependency-path: {lock}")
+    return problems
+
+
 def problems(config: companion.Config) -> list[str]:
     """Every way the app forks or drifts from Laching's tools, one message each."""
     allowed = {entry["path"] for entry in config.get("conform.allow", [])}
@@ -667,8 +732,9 @@ def problems(config: companion.Config) -> list[str]:
     return (wrapper_problems(config, files, allowed) + workflow_problems(config, files)
             + shared_workflow_problems(config, files, allowed) + dispatch_problems(config, files, allowed)
             + hook_problems(config, files, allowed) + skill_problems(config)
-            + skill_link_problems(config, allowed) + store_problems(config) + agents_problems(config, files, allowed)
-            + project_problems(config, files, allowed))
+            + review_problems(config, allowed) + skill_link_problems(config, allowed)
+            + store_problems(config) + agents_problems(config, files, allowed)
+            + guidance_problems(config, files, allowed) + project_problems(config, files, allowed))
 
 
 def check(config: companion.Config) -> int:
