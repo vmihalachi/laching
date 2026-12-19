@@ -18,8 +18,8 @@
             public nonisolated static let sampleSeed: UInt64 = 20_261_013
 
             public let now: Date
-            /// The model's seed: `sampleSeed`.
-            public let seed: UInt64 = SampleEnvironment.sampleSeed
+            /// The model's seed. A caller can keep a previously chosen sequence.
+            public let seed: UInt64
             public let store: InMemorySettingsStore
             public let clock: FixedClock
             public let idle: ConstantIdle
@@ -33,7 +33,13 @@
 
             /// `prices` by product id, as the App Store would show them ("1,99 €").
             public init(prices: [String: String], now: Date = ScreenshotCapture.sampleNow()) {
+                self.init(prices: prices, now: now, seed: Self.sampleSeed)
+            }
+
+            /// Reproduces an existing screenshot sequence with the app's `seed`.
+            public init(prices: [String: String], now: Date = ScreenshotCapture.sampleNow(), seed: UInt64) {
                 self.now = now
+                self.seed = seed
                 store = InMemorySettingsStore()
                 clock = FixedClock(now: now)
                 idle = ConstantIdle()
@@ -43,6 +49,29 @@
                 chime = SilentChime()
                 notifier = SilentNotifier()
                 backend = FixedPriceBackend(prices: prices)
+            }
+
+            /// Builds the app's settings on the sample store, past onboarding. Optionally show the review invitation
+            /// by counting distinct local days of sample use. Never records a visit in the installed app.
+            public func makeSettings<Settings: CompanionSettings>(
+                showReview: Bool = false, calendar: Calendar = .current, _ make: (InMemorySettingsStore) -> Settings
+            ) -> Settings {
+                if showReview {
+                    let review = ReviewLifecycle(store: store)
+                    for offset in 0..<review.days {
+                        if let day = calendar.date(byAdding: .day, value: -offset, to: now) {
+                            review.countDay(day, calendar: calendar)
+                        }
+                    }
+                }
+                let settings = make(store)
+                settings.hasCompletedOnboarding = true
+                return settings
+            }
+
+            /// Sample purchases with their own in-memory entitlement cache.
+            public func purchases(catalog: ProductCatalog) -> PurchaseStore {
+                PurchaseStore(catalog: catalog, backend: backend, settings: InMemorySettingsStore())
             }
 
             /// A store over `backend` that keeps what it learns in throwaway defaults.
@@ -86,12 +115,20 @@
             /// A view in a window built like the app's at `size`, for a state the real window can't be told to open in
             /// (a later onboarding page).
             case view(name: String, AnyView, size: CGSize)
+            /// Zero-based pages in order, named `onboarding-1`, `onboarding-2` and so on. Start at one when
+            /// the first page is already shown by the actual onboarding window.
+            @MainActor
+            public static func onboarding(_ pages: Range<Int>, size: CGSize, make: (Int) -> AnyView) -> [Self] {
+                pages.map { .view(name: "onboarding-\($0 + 1)", make($0), size: size) }
+            }
+
             /// A view on its own at its fitting size (the panel, a sheet of poses).
             case fitting(name: String, AnyView)
             /// The Support window bought while open (`thanks`: only the thank-you), then opened again (`supporter`: the
             /// tips); ownership is back to what it was afterwards. A run that already owns `product` (it wears a skin the
             /// product unlocks) can't buy it again, so it shoots only `supporter`.
-            case supporterSequence(window: Window, product: String, thanks: String, supporter: String)
+            case supporterSequence(
+                window: Window, product: String, thanks: String = "support-thanks", supporter: String = "support-supporter")
             /// Anything else: the app writes the picture to the URL it's given, in the appearance the app is in.
             case custom(name: String, (URL) async -> Void)
         }
@@ -116,6 +153,11 @@
         /// lets the app `prepare` (a line in the bubble), takes `shots` in each appearance and quits
         /// (`ScreenshotCapture.finish()`).
         public func run(prepare: @escaping @MainActor () async -> Void, shots: [Shot]) {
+            run(prepare: prepare, shots: shots, settle: .zero)
+        }
+
+        /// Waits once after preparation for an app's sample (for example a two-part line) to finish.
+        public func run(prepare: @escaping @MainActor () async -> Void, shots: [Shot], settle: Duration) {
             if ScreenshotCapture.isHidden {
                 model.windows.opensHidden = true
             } else {
@@ -126,6 +168,7 @@
                 // launch() is skipped in a screenshot run, so load the sample prices before Support shows them.
                 await model.purchases.loadProducts()
                 await prepare()
+                if settle > .zero { try? await Task.sleep(for: settle) }
                 await take(shots)
                 ScreenshotCapture.finish()
             }
@@ -144,15 +187,19 @@
             func urls(_ name: String) -> [(appearance: NSAppearance.Name, url: URL)] {
                 ScreenshotCapture.appearances.map { ($0.appearance, directory.appendingPathComponent("\(name)-\($0.name).png")) }
             }
+            func captureOpenWindow(_ id: Window, name: String) async {
+                if let window = model.windows.window(for: id) {
+                    await ScreenshotCapture.capture(window, to: urls(name))
+                } else {
+                    for shot in urls(name) { ScreenshotCapture.report("\(shot.url.lastPathComponent): the window didn't open") }
+                }
+            }
+
             switch shot {
             case .window(let id):
                 guard ScreenshotCapture.wants(id.rawValue) else { return }
                 model.windows.show(id)
-                if let window = model.windows.window(for: id) {
-                    await ScreenshotCapture.capture(window, to: urls(id.rawValue))
-                } else {
-                    for shot in urls(id.rawValue) { ScreenshotCapture.report("\(shot.url.lastPathComponent): the window didn't open") }
-                }
+                await captureOpenWindow(id, name: id.rawValue)
                 model.windows.close(id)
             case .view(let name, let view, let size):
                 guard ScreenshotCapture.wants(name) else { return }
@@ -173,9 +220,7 @@
                         model.windows.close(id)
                         model.windows.show(id)
                     }
-                    if ScreenshotCapture.wants(name), let window = model.windows.window(for: id) {
-                        await ScreenshotCapture.capture(window, to: urls(name))
-                    }
+                    if ScreenshotCapture.wants(name) { await captureOpenWindow(id, name: name) }
                 }
                 model.windows.close(id)
                 if backend.owned != owned {
