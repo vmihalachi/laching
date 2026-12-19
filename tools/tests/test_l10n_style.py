@@ -96,7 +96,8 @@ class ShippedRulesTests(unittest.TestCase):
 
     def test_what_the_rules_catch(self):
         rules = style.Rules(None)
-        caught = lambda lang, text: [rule.id for rule in rules.of(lang) if rule.match(text)]
+        def caught(lang, text):
+            return [rule.id for rule in rules.of(lang) if rule.match(text)]
         self.assertEqual(caught("es", "Cierre usted las otras apps."), ["formal-or-plural-address"])
         self.assertEqual(caught("ro", "Ştiai că"), ["cedilla-letters"])
         self.assertEqual(caught("zh-Hans", "開啟攝影機"), ["traditional-character"])
@@ -108,7 +109,8 @@ class ShippedRulesTests(unittest.TestCase):
 
     def test_the_form_of_address_a_language_has_more_than_one_way_to_miss(self):
         rules = style.Rules(None)
-        found = lambda lang, text: [rule.match(text) for rule in rules.of(lang) if rule.match(text)]
+        def found(lang, text):
+            return [rule.match(text) for rule in rules.of(lang) if rule.match(text)]
         # French: a word that only looks like a vous verb lets nothing else in its string by.
         self.assertEqual(found("fr", "Cliquez dessus, puis sur Dis quelque chose. Dis-lui Chut : il pique du nez."), ["Cliquez"])
         self.assertEqual(found("fr", "C'est assez : fermez tout et restez chez toi."), ["fermez"])

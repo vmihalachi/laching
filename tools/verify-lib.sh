@@ -166,6 +166,8 @@ check() {
   if [ -n "$verify_skip_status" ] && [ "$status" = "$verify_skip_status" ] && [ "$launched" = 1 ]; then
     why="$(awk 'NF { sub(/^[ \t]+/, ""); line = $0 } END { print line }' "$log")"
     skip "$name${why:+: $why}"
+    # Callers can distinguish a skip from a success after check returns.
+    # shellcheck disable=SC2034
     verify_skipped=1 verify_outcome=skip verify_why="$why"
     verify_told "$name"
     return 0
@@ -201,14 +203,14 @@ queue() {
 queue_check() {
   local i="$1" before=${#failed[@]} status="$verify_skip_status"
   verify_skip_status="${queue_skip[$i]}"
-  queue_started[$i]="${2:-$(date +%s)}"
+  queue_started[i]="${2:-$(date +%s)}"
   verify_queued=1
   check "${queue_args[@]:${queue_first[$i]}:${queue_count[$i]}}" </dev/null
   verify_queued="" verify_skip_status="$status"
-  queue_why[$i]="$verify_why"
+  queue_why[i]="$verify_why"
   case "$verify_outcome" in
-    skip | timeout) queue_result[$i]="$verify_outcome" ;;
-    *) if [ ${#failed[@]} -gt "$before" ]; then queue_result[$i]=fail; else queue_result[$i]=ok; fi ;;
+    skip | timeout) queue_result[i]="$verify_outcome" ;;
+    *) if [ ${#failed[@]} -gt "$before" ]; then queue_result[i]=fail; else queue_result[i]=ok; fi ;;
   esac
 }
 
@@ -252,7 +254,7 @@ queue_report() {
         tail -n 30 "$logdir/$i.${name//[^A-Za-z0-9]/_}.log" 2>/dev/null | sed 's/^/      /'
       else printf 'FAIL  %s: never ran, the run of its group stopped\n' "$name"; fi
       failed+=("$name")
-      queue_result[$i]=fail
+      queue_result[i]=fail
       return 0
     fi
     # The result lands before its runner ends: look once more for it after the runner is gone.
@@ -270,14 +272,14 @@ queue_report() {
   done
   cat "$logdir/queue.$i.out" 2>/dev/null
   { IFS= read -r result; IFS= read -r started; IFS= read -r why; IFS= read -r note; } <"$done" || true
-  queue_started[$i]="$started" queue_why[$i]="$why"
+  queue_started[i]="$started" queue_why[i]="$why"
   case "$result" in
     ok) ;;
     skip) notes+=("$note") ;;
     fail | timeout) failed+=("$name") ;;
     *) printf 'FAIL  %s: its result is unreadable\n' "$name"; result=fail; failed+=("$name") ;;
   esac
-  queue_result[$i]="$result"
+  queue_result[i]="$result"
 }
 
 # Runs the checks queued since the last call. A single group, or LACHING_VERIFY_SERIAL, runs them here one after
@@ -308,7 +310,7 @@ run_queued() {
     pid=$!
     set +m
     verify_runners+=("$pid")
-    for ((i = first; i < end; i++)); do [ "${queue_group[$i]}" != "$group" ] || queue_pid[$i]=$pid; done
+    for ((i = first; i < end; i++)); do [ "${queue_group[$i]}" != "$group" ] || queue_pid[i]=$pid; done
   done
   for ((i = first; i < end; i++)); do
     queue_report "$i"
@@ -327,10 +329,14 @@ changed_files() {
 # Hooks export repository-local Git variables. Remove every one, including GIT_COMMON_DIR and GIT_OBJECT_DIRECTORY,
 # before asking a submodule about its own state.
 subgit() {
-  local dir="$1" vars; shift
-  vars="$(git rev-parse --local-env-vars)"
-  ( unset $vars; git -C "$dir" "$@" )
+  local dir="$1" var; shift
+  (
+    while IFS= read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
+    git -C "$dir" "$@"
+  )
 }
+# Both callers parse mode, base and paths before sourcing this library.
+# shellcheck disable=SC2154
 discover_changes() {
   local root="$1" landing="${2:-}" recorded
   case "$mode" in
@@ -362,6 +368,8 @@ find_tool() {
 summary() {
   local n
   for n in "${notes[@]+"${notes[@]}"}"; do printf 'skip  %s\n' "$n"; done
+  # The calling verifier sets all from --all.
+  # shellcheck disable=SC2154
   if [ -z "$changed" ] && [ "$all" = 0 ]; then echo "No changed paths."; fi
   if [ "${LACHING_VERIFY_TIMING:-0}" = 1 ]; then printf 'Checks took %d min %d s.\n' $((SECONDS / 60)) $((SECONDS % 60)); fi
 }

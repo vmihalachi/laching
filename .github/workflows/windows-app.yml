@@ -94,6 +94,7 @@ jobs:
       # asked in windows.dir (tools/windows/dotnet-sdk.ps1).
       - name: The image's .NET SDK
         id: sdk
+        shell: pwsh
         if: inputs.hosted
         working-directory: ${{ steps.app.outputs.windows-dir }}
         env:

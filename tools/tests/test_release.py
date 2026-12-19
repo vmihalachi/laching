@@ -428,7 +428,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(log.read_text("utf8"), "")
 
     def test_the_plan_never_moves_a_tag(self):
-        origin = self.origin()
+        self.origin()
         self.change("docs/a.md", pr=111)
         self.git("push", "-q", "origin", "HEAD:refs/heads/main")
         self.git("tag", "v0.13.1", "HEAD~1")

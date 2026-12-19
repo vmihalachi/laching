@@ -10,6 +10,11 @@
 #                                        # LACHING_VERIFY_SERIAL=1): to debug a check that fails beside another
 #
 # Path → checks:
+#   .github/workflows/*.{yml,yaml}      actionlint (including ShellCheck on inline scripts)
+#   *.sh, .githooks/, .shellcheckrc      ShellCheck
+#   *.py, ruff.toml                     Ruff (E4, E7, E9, F)
+#   site/**                             offline links and anchors
+#   scripts/lint.py                     all four, at the versions pinned there
 #   Package.swift, Sources/, Tests/,    swift-format lint
 #   .swift-format
 #   Package.swift, Sources/, Tests/,    swift build + test (macOS), vectors current
@@ -45,9 +50,11 @@
 # A run that checks the vectors are current does that first, beside the short checks that don't read conformance/ (the
 # regeneration empties its folders and writes them again); swift test, dotnet test, Gradle, the fixture art and the
 # long ones that don't read them (the tools tests, @laching/landing, web/) after.
+# Functions passed by name to the verification queue run in verify-lib.sh.
+# shellcheck disable=SC2329
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$root"
+cd "$root" || exit 1
 
 fast=0 all=0 mode=worktree version=
 while [ $# -gt 0 ]; do
@@ -139,7 +146,7 @@ kotlin_lint() { (cd kotlin && ktlint "**/*.kt" "**/*.kts" "!**/build/**"); }
 jdk17() {
   local home
   for home in "${JAVA_HOME:-}" /opt/homebrew/opt/openjdk@17 ""; do
-    if "${home:+$home/bin/}java" -version 2>&1 | grep -q 'version "17[."]'; then printf '%s' "$home"; return 0; fi
+    if "${home:+$home/bin/}java" -version 2>&1 | grep 'version "17[."]' >/dev/null; then printf '%s' "$home"; return 0; fi
   done
   return 1
 }
@@ -203,6 +210,19 @@ fi
 check "versions agree" versions_agree
 
 # The checks below are queued (group, label, command) and run by run_queued: the groups side by side.
+# In CI every pin is required. Locally lint.py exits 77 with a reason when a binary is missing or out of date.
+queue_lint() {
+  touched "$2|^scripts/lint\.py$" || return 0
+  if has python3; then
+    verify_skip_status=77
+    queue lint "$1" python3 scripts/lint.py --local "$1"
+    verify_skip_status=""
+  else skip "$1: needs python3"; fi
+}
+queue_lint actionlint '^\.github/workflows/[^/]+\.ya?ml$|^\.shellcheckrc$'
+queue_lint shellcheck '\.sh$|^\.githooks/|^\.shellcheckrc$'
+queue_lint ruff '\.py$|^ruff\.toml$'
+queue_lint links '^site/'
 if touched "$swift"; then
   if [ "$darwin" = 1 ]; then
     queue lint "swift-format lint" xcrun swift-format lint -r --strict --configuration .swift-format Sources Tests

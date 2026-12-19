@@ -65,12 +65,16 @@
 # missing tool, --no-vm, a busy VM, its own exit 77) or stopped past LACHING_CHECK_SECONDS leaves a skip line there,
 # open until the check passes over its paths: `python3 <laching>/tools/hooks/hook.py skips` lists the open ones.
 # A clean run also records the paths it covered for the Stop hook's shell-change advisory.
+# The queue and its completion callback invoke the checks below by name.
+# shellcheck disable=SC2329
 set -uo pipefail
 
 TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 env_file="$(python3 "$TOOLS/companion.py" env)" || exit 2
 eval "$env_file"
-cd "$ROOT"
+# companion.py env supplies these, including empty strings for platforms the app lacks.
+: "${ROOT?}" "${LANDING_TOOL?}" "${NAME?}" "${ANDROID_CORE?}"
+cd "$ROOT" || exit 1
 
 fast=0 all=0 mode=worktree base="" paths=() both_platforms=0 shutdown_simulator=0
 novm=""; case "${LACHING_NO_VM:-0}" in '' | 0) ;; *) novm="LACHING_NO_VM=$LACHING_NO_VM" ;; esac
@@ -91,6 +95,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# shellcheck source=tools/verify-lib.sh
 . "$TOOLS/verify-lib.sh"
 verify_started="$(python3 -c 'import time; print(time.time_ns())')" || verify_started=""
 discover_changes "$ROOT" "$LANDING_DIR"
@@ -108,7 +113,7 @@ matches() {
   [ ${#live[@]} -gt 0 ] || return 1
   [ "$all" = 1 ] && return 0
   local IFS='|'
-  printf '%s\n' "$list" | grep -Eq "${live[*]}"
+  printf '%s\n' "$list" | grep -E "${live[*]}" >/dev/null
 }
 touched() { matches "$app_changed" "$@"; }    # the app checks: documentation left out
 touched_any() { matches "$changed" "$@"; }    # every changed path
@@ -189,12 +194,13 @@ ios_tests() {
   local dest status
   dest="$(python3 "$TOOLS/ios-destination.py" --own "$NAME verify")" || return 1
   [ "$shutdown_simulator" = 0 ] || xcrun simctl shutdown "${dest##*id=}" 2>/dev/null
+  # companion.py exports a list of Xcode build settings for the command line.
   # shellcheck disable=SC2086
   (cd "$MAC_DIR" && xcodebuild -project "$MAC_PROJECT" -scheme "$MAC_IOS_SCHEME" -destination "$dest" \
     -derivedDataPath "$ROOT/${DERIVED%.noindex}-ios.noindex" -quiet $XCODE_CACHE test)
   status=$?
   [ "$shutdown_simulator" = 0 ] || xcrun simctl shutdown "${dest##*id=}" 2>/dev/null
-  return $status
+  return "$status"
 }
 
 # Which Xcode tests a change asks for, into xcode_mac and xcode_ios. With an iOS scheme, a path under <mac.dir>/macOS
@@ -275,11 +281,11 @@ export_current() {
     else echo "missing: $2/$f"; rc=1; fi
     names+=(-o -name "${f##*/}")
   done < <(cd "$out" && find . -type f | sed 's|^\./||')
-  [ ${#names[@]} -gt 0 ] || return $rc
+  [ ${#names[@]} -gt 0 ] || return "$rc"
   while IFS= read -r f; do
     [ -f "$out/$f" ] || { echo "stale: $2/$f"; rc=1; }
   done < <(cd "$2" && find . -type f \( "${names[@]:1}" \) | sed 's|^\./||')
-  return $rc
+  return "$rc"
 }
 
 # Kotlin style (ktlint_official, the Android project's .editorconfig) of the changed Kotlin files, or all of them.
@@ -424,7 +430,7 @@ slow() {
   local kinds="$1" i=${#queue_group[@]}; shift
   queue "$@"
   shift 2; if [ "${1:-}" = locked ]; then shift 2; fi
-  slow_kinds[$i]="$kinds" slow_command[$i]="$*" slow_paths[$i]="$check_paths"
+  slow_kinds[i]="$kinds" slow_command[i]="$*" slow_paths[i]="$check_paths"
   check_paths=""
 }
 # slow_note <index>: run_queued calls it as each check is reported, in the order queued, so the notes are a serial
@@ -433,7 +439,8 @@ slow() {
 # past its time leaves a skip line, by its kind (xcodebuild-test for the Xcode runs) or else its label; an app's own
 # check (no kind) that passed with an open skip, an ok line.
 slow_note() {
-  local i="$1" j last started="" key="${slow_kinds[$i]-}"
+  local i="$1" j last started=""
+  local key="${slow_kinds[$i]-}"
   case " ${xcode_checks[*]-} " in *" $i "*) key=xcodebuild-test ;; esac
   case "${queue_result[$i]}" in
     skip | timeout) ran_note skip "$(date +%s)" "${key:-${queue_name[$i]}}" "${queue_why[$i]}" "${slow_paths[$i]-}" ;;

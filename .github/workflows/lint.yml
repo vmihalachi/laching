@@ -1,0 +1,40 @@
+name: Lint
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".githooks/**"
+      - "**.sh"
+      - ".shellcheckrc"
+      - "**.py"
+      - "ruff.toml"
+      - "site/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - ".githooks/**"
+      - "**.sh"
+      - ".shellcheckrc"
+      - "**.py"
+      - "ruff.toml"
+      - "site/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install pinned linters
+        run: |
+          python3 scripts/lint.py --install "$RUNNER_TEMP/linters"
+          echo "$RUNNER_TEMP/linters" >>"$GITHUB_PATH"
+      - run: python3 scripts/lint.py
+      - run: python3 scripts/test_lint.py

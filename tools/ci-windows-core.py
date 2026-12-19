@@ -20,7 +20,8 @@ def commands(config: companion.Config, stage: str, export_dir: Path | None = Non
     global.json nearest its working directory, so an app's windows/global.json pins it, and a pin that no installed SDK
     meets fails the stage."""
     root = config.root
-    tool = lambda name, *args: companion_ci.tool(config, TOOLS, name, *args)
+    def tool(name, *args):
+        return companion_ci.tool(config, TOOLS, name, *args)
     if stage == "pins":
         return companion_ci.pins(config, TOOLS)
     if stage == "content":

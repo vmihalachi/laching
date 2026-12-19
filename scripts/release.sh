@@ -44,9 +44,10 @@ pulls() {
   until lines=$(gh api "repos/$1/commits/$2/pulls" \
     --jq '.[] | select(.merged_at) | "\(.number)\t\([.labels[].name] | join(","))"' 2>"$errors"); do
     grep -q 'No commit found' "$errors" && return 0  # not pushed yet (by hand): no pull request brought it
-    [ "$attempt" -lt 3 ] && ! grep -q 'HTTP 4[0-9][0-9]' "$errors" ||
+    if [ "$attempt" -ge 3 ] || grep -q 'HTTP 4[0-9][0-9]' "$errors"; then
       die "couldn't ask GitHub for $2's pull request: $(cat "$errors")
 Give gh a token (GH_TOKEN, or gh auth login), or pass --bump patch|minor|major."
+    fi
     sleep $((attempt * 2))
     attempt=$((attempt + 1))
   done
@@ -95,8 +96,13 @@ nuget() {
   [ "$at" != "$1" ] || { echo "ship (LachingVersion is $1 already)"; return; }
   tagged "$at" || die "LachingVersion is $at, which has no tag v$at here: fetch the tags"
   # The packages' folders and the build files they pack with; their tests, Fixture.App and the READMEs don't count.
-  if git diff --quiet "v$at" HEAD -- dotnet/Directory.Build.props dotnet/Directory.Build.targets \
-    $(projects | sed 's#^#dotnet/#; s#$#/#'); then
+  set --
+  while IFS= read -r project; do
+    [ -z "$project" ] || set -- "$@" "dotnet/$project/"
+  done <<EOF
+$(projects)
+EOF
+  if git diff --quiet "v$at" HEAD -- dotnet/Directory.Build.props dotnet/Directory.Build.targets "$@"; then
     echo "skip (the packages are unchanged since $at, their version on NuGet)"
   else
     echo "ship (the packages changed since $at, their version on NuGet)"

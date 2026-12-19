@@ -288,6 +288,8 @@ def derived(config: Config) -> dict[str, str]:
         # xcodebuild's compilation-cache settings, space-separated: `xcodebuild … $XCODE_CACHE` (xcode_cache_settings).
         "XCODE_CACHE": " ".join(xcode_cache_settings()),
         "XCODE_CACHE_MAPPED": " ".join(xcode_cache_settings(mapped=True)),
+        # One argument per line so the path to the cache can include spaces.
+        "XCODE_CACHE_MAPPED_LINES": "\n".join(xcode_cache_settings(mapped=True)),
         "CATALOG": rel("l10n.catalog"),
         "LANDING_DIR": landing,
         "LANDING_I18N": landing_i18n,

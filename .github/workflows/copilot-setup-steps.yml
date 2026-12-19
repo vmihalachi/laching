@@ -47,6 +47,9 @@ jobs:
         working-directory: kotlin
         run: ./gradlew :core:testClasses :testing:testClasses --console=plain
 
+      - name: Install actionlint, ShellCheck and Ruff
+        run: python3 scripts/lint.py --install "$HOME/.local/bin"
+
       # kotlin.yml holds the one pin, read the way verify.sh reads it. ~/.local/bin goes onto GITHUB_PATH for the agent.
       - name: ktlint
         run: |
