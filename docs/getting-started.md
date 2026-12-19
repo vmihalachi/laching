@@ -97,13 +97,19 @@ What each tool does: [`tools/README.md`](../tools/README.md).
    Junie look for them:
 
    ```sh
-   for s in localization add-phrase add-setting conformance voice windows-port release-mac release-ios release-windows release-android review-invariants landing-copy; do
+   for s in localization add-phrase add-setting conformance voice windows-port release-mac release-ios release-windows release-android review-invariants promote-from-app landing-copy; do
      ln -s "../../laching/tools/skills/$s" ".agents/skills/$s"
    done
    mkdir -p .github .junie
    ln -sfn ../.agents/skills .github/skills
    ln -sfn ../.agents/skills .junie/skills
+   mkdir -p .codex/agents .github/agents
+   cp laching/tools/skills/review-invariants/agents/invariants-reviewer.toml .codex/agents/
+   cp laching/tools/skills/review-invariants/agents/invariants-reviewer.agent.md .github/agents/
    ```
+
+   Keep app-specific review rules in `.agents/review-appendix.md`. The wrappers above start the shared skill.
+   Omit `review.camera` to forbid camera access. Set only the UI path expressions for platforms the app has.
 
    What they read from the app: [`tools/README.md`, *`skills/`*](../tools/README.md#skills). A skill of Laching's is
    never copied into the app: `companion.py conform` fails on a copy

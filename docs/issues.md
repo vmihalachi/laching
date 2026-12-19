@@ -19,6 +19,9 @@ changed for an app, and label it `breaking` when it is.
 - Read the issue before starting, and work only on what it says. A `decision` issue waits for the owner's choice in
   its comments.
 - Write what you found as a comment as you go, tick its checkboxes as they're done, and close it from the commit or
-  PR that finishes it (`Fixes #N`).
+  PR that finishes it (`Fixes #N`). Use `Refs #N` for partial work. Leave commit trailers to the tool.
+- App bump commits use `Laching X.Y.Z: <what changes for this app>` or just `Laching X.Y.Z` when nothing shows.
+- Track shareable JetBrains project settings. Keep personal workspaces, caches, shelves and new `.impeccable/`
+  output out of git. Small adjacent fixes are an app convention. Laching changes stay within their issue.
 - Something found along the way that isn't this change's job is a new issue, not a note in a file.
 - A release-sized design is one issue with its pieces as sub-issues, each written to be started cold.

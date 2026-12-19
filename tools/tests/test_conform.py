@@ -453,8 +453,47 @@ class ConformTests(FixtureAppTestCase):
         # These events include tool_name and tool_input.
         self.assertEqual(sorted(hooks), ["PostToolUse", "PreToolUse", "agentStop"])
 
+    def test_review_paths_are_optional_valid_expressions(self):
+        data = json.loads((self.root / "companion.json").read_text("utf8"))
+        for camera in (None, "^Sources/Camera/"):
+            data["review"] = {"camera": camera}
+            data["hooks"]["iosUI"] = "^ios/"
+            self.assertEqual(companion.validate(data), [])
+        for bad in (42, "", ".*", "["):
+            data["review"]["camera"] = bad
+            self.assertIn("review.camera", companion.validate(data)[0])
+        data["hooks"]["iosUI"] = "("
+        self.assertTrue(any("hooks.iosUI" in error for error in companion.validate(data)))
+
+    def shared_review(self):
+        for skill in ("review-invariants", "release-android", "promote-from-app"):
+            self.link(f".agents/skills/{skill}", f"../../laching/tools/skills/{skill}")
+        for name in conform.REVIEWERS:
+            template = TOOLS / "skills/review-invariants/agents" / Path(name).name
+            self.write(name, template.read_text("utf8"))
+
+    def test_shared_review_checks_both_entry_points_and_missing_skills(self):
+        git(self.root, "init", "-q")
+        self.link(".github/skills", "../.agents/skills")
+        self.link(".junie/skills", "../.agents/skills")
+        self.assertEqual(len(self.problems()), 5)
+        self.shared_review()
+        self.assertEqual(self.problems(), [])
+        (self.root / ".agents/skills/release-android").unlink()
+        self.write(".codex/agents/invariants-reviewer.toml", 'name = "custom"\n')
+        (self.root / ".github/agents/invariants-reviewer.agent.md").unlink()
+        self.assertEqual([problem.split(":")[0] for problem in self.problems()],
+                         [".agents/skills/release-android", *conform.REVIEWERS])
+        self.shared_review()
+        for name in conform.REVIEWERS:
+            self.link(name, f"../../laching/tools/skills/review-invariants/agents/{Path(name).name}")
+        self.assertEqual(self.problems(), [])
+        self.link(conform.REVIEWERS[1], "../../wrong")
+        self.assertEqual(len(self.problems()), 1)
+
     def test_skills_link_into_laching(self):
         git(self.root, "init", "-q")
+        self.shared_review()
         skills = self.root / ".agents" / "skills"
         # A copy of Laching's skill, the app's own skill, and links recorded the way git records them (mode 120000).
         self.write(".agents/skills/release-windows/SKILL.md", "# Release the Windows app, our way\n")
@@ -471,6 +510,7 @@ class ConformTests(FixtureAppTestCase):
 
     def test_every_agent_finds_the_skills_through_links(self):
         git(self.root, "init", "-q")
+        self.shared_review()
         self.write(".agents/skills/add-exercise/SKILL.md", "# The app's own\n")
         self.link(".agents/skills/localization", "../../laching/tools/skills/localization")
         git(self.root, "add", ".agents/skills/add-exercise")
@@ -486,6 +526,23 @@ class ConformTests(FixtureAppTestCase):
         self.link(".github/skills", "../skills")
         self.assertEqual(self.problems(), [
             ".github/skills: links to ../skills, not ../.agents/skills"])
+
+    def test_guidance_tracks_owner_label_stores_and_copilot_setup(self):
+        self.write("docs/issues.md", "Label `manual` for the owner's work.\n")
+        self.write(".github/copilot-instructions.md", "Ask context-explorer. No network (StoreKit only).\n")
+        self.edit_config(lambda data: data.update(landing={"dir": "www"}))
+        self.write("www/package-lock.json", "{}")
+        setup = self.write(".github/workflows/copilot-setup-steps.yml",
+                           "# .NET 10\n# cache: npm\nsteps:\n  - run: scripts/setup-linux.sh\n")
+        found = self.problems()
+        self.assertEqual(len(found), 5, found)
+        for word in ("`owner`", "Microsoft Store", "context-explorer", ".NET SDK", "www/package-lock.json"):
+            self.assertTrue(any(word in problem for problem in found), word)
+        self.write("docs/issues.md", "Use `owner` for devices.\n")
+        self.write(".github/copilot-instructions.md", "Use context_explorer. StoreKit and the Microsoft Store.\n")
+        setup.write_text("# .NET 11\nsteps:\n  - uses: actions/setup-node@v7\n    with:\n      cache: npm\n"
+                         "      cache-dependency-path: www/package-lock.json\n  - run: scripts/setup-linux.sh\n", "utf8")
+        self.assertEqual(self.problems(), [])
 
     def test_store_microsoft_as_the_schema_wants_it(self):
         self.edit_config(lambda data: data["store"].update(microsoft={"screenshotCount": 8, "publisher": "Fixture Studio"}))

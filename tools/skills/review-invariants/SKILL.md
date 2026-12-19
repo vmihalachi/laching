@@ -15,19 +15,21 @@ other sessions may share this checkout. Paths and names come from `companion.jso
 
 ## Steps
 
-1. Read `checklist.md` and the app's appendix.
+1. Read `checklist.md`, the app's appendix and the root `companion.json`. Use `review.camera` as a path
+   regex only for camera access. Missing or null forbids it everywhere. Never allow microphone access.
+   Run `python3 laching/tools/companion.py validate` if a path expression looks invalid.
 2. Get the diff for the scope. Default: `git diff HEAD --stat` and `git ls-files --others --exclude-standard` (new
    files), then `git diff HEAD -- <path>` per file, and Read new code files. For a range: `git diff <range>`. Never
-   read `*.xcstrings`, `*.resw` or `project.pbxproj` (a hook blocks it): `--stat` tells you they changed; for strings
+   read `*.xcstrings`, `*.resw`, generated `strings.xml`, fixture vectors or `project.pbxproj` (a hook blocks it): `--stat` tells you they changed; for strings
    run `python3 laching/tools/l10n.py check`.
 3. Go through every item the changed paths could touch, with the checks the items name (grep the added lines, read
    the surrounding code). An added line is only a finding if it breaks the rule in context: `Date()` in a view is
    fine, in the core package it isn't.
-4. Windows and Android parity: compare user-visible Mac changes (`hooks.macUI` in companion.json, strings) with changes
-   under the Windows app (`hooks.windowsUI`) and, when `hooks.androidUI` is set, the Android app. A missing port is a
-   finding unless the change has no counterpart there.
-5. Pinned logic changed: check the vectors (`conformance.dir`), the Windows core and, when the app has an `android`
-   section, the Kotlin core (`android.core`) changed too.
+4. Compare visible Mac and iOS changes (paths matching `hooks.macUI` or `hooks.iosUI`, plus strings and
+   screenshot scenes) with each configured port. Require Windows when `hooks.windowsUI` is set and Android
+   when `hooks.androidUI` is set. Explain each missing counterpart or report it.
+5. For pinned logic, check regenerated vectors (`conformance.dir`) and the configured Windows and Android
+   cores (`android.core` for Kotlin). Check behavior as well as which files changed.
 
 ## Report
 

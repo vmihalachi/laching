@@ -47,7 +47,7 @@ Swift products live in `Sources/` with `Tests/<Product>Tests/`. See `docs/layout
 
 Planned work lives in [GitHub Issues](https://github.com/vmihalachi/laching/issues), not in files (`gh issue list`,
 `gh issue view N`). Read the issue before starting and work only on what it says; a `decision` issue waits for the
-owner's choice. Comment what you found as you go, tick the checkboxes, close it from the commit (`Fixes #N`).
+owner's choice. Comment what you found as you go, tick the checkboxes, use `Fixes #N` when done or `Refs #N` for partial work.
 Something found along the way is a new issue, not a note in a file. The labels and the shape of an issue:
 `docs/issues.md`.
 
@@ -64,6 +64,7 @@ Read the matching `.agents/skills/<name>/SKILL.md` first. See `docs/layout.md` f
 - `add-scheduler-behavior`: new or changed `ReminderScheduler` behavior, from config field to the C# and Kotlin ports.
 - `port-to-csharp`: mirroring any Swift change in `dotnet/`.
 - `port-to-kotlin`: mirroring a Swift change in `kotlin/`, or changing an Android service there.
+- `promote-from-app` moves shared app code into Laching and tests adoption in each consumer.
 - `change-tool`: adding or changing a tool in `tools/` or a `companion.json` key it reads.
 - `release`: cutting a release (`release.yml`, a dry run first), what ships, moving the apps.
 - `hand-check-windows`: a `hand-check` issue's Windows checks from a Mac, in the Parallels VM (UI Automation, touch).

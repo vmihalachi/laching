@@ -4,6 +4,10 @@ name: Windows app
 on:
   workflow_dispatch:
     inputs:
+      all-languages:
+        description: "Capture every configured screenshot language"
+        type: boolean
+        default: false
       hosted:
         description: "Run on a GitHub-hosted Windows runner (bills Windows minutes at 2x)"
         type: boolean
@@ -21,4 +25,4 @@ jobs:
     uses: vmihalachi/laching/.github/workflows/windows-app.yml@v0.5.0
     with:
       hosted: ${{ inputs.hosted }}
-      languages: en,de
+      languages: ${{ inputs.all-languages && 'en,de' || 'en' }}
