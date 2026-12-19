@@ -71,54 +71,6 @@ EOF
 fi
 [ -n "$RUN" ] || exit 0
 BUNDLE="$DERIVED/Build/Products/Debug/$APP.app"
-# What the shots depend on besides the build and the language's strings, and which shots the run asks for.
-stamps() {
-  verb=$1
-  shift
-  python3 "$TOOLS/stamps.py" "$verb" "$OUT" "$BUNDLE" "$LANG_CODE" --select "only=$ONLY themes=$THEMES" \
-    --setting "hidden=$HIDDEN" --setting "skin=$SKIN" --work-dir "$ROOT/$MAC_DIR/build" "$@"
-}
-if [ -d "$BUNDLE" ] && WHY=$(stamps check $FORCE); then
-  echo "$WHY"
-  exit 0
-fi
-[ -z "${WHY:-}" ] || echo "$WHY"
-# A sandboxed app renders into its container's temp folder and prints that path last.
-SRC=$(env "$ENV_NAME=${ONLY:-all}" LACHING_SCREENSHOT_HIDDEN="$HIDDEN" LACHING_SCREENSHOT_SKIN="$SKIN" LACHING_SCREENSHOT_THEMES="$THEMES" \
-  "$BUNDLE/Contents/MacOS/$APP" -AppleLanguages "($LANG_CODE)" -AppleLocale "$LANG_CODE" | tail -1)
-[ -d "$SRC" ] || { echo "No screenshots were rendered" >&2; exit 1; }
-mkdir -p "$OUT"
-rm -f "$OUT/problems.txt"
-COUNT=0
-COPIED=""
-for file in "$SRC"/*.png; do
-  [ -e "$file" ] || continue
-  name=$(basename "$file")
-  if [ -n "$ONLY" ]; then
-    # An app may render more than it was asked for (a demo that makes all its shots in one go): keep only those.
-    match=""
-    for prefix in $(echo "$ONLY" | tr ',' ' '); do
-      case "$name" in "$prefix"*) match=1 ;; esac
-    done
-    [ -n "$match" ] || continue
-  fi
-  cp "$file" "$OUT"/
-  echo "$OUT/$name"
-  COPIED="$COPIED $name"
-  COUNT=$((COUNT + 1))
-done
-[ "$COUNT" -gt 0 ] || { echo "No screenshots matched --only $ONLY" >&2; exit 1; }
-echo "$COUNT screenshots in $OUT"
-PROBLEMS=""
-if [ -s "$SRC/problems.txt" ]; then
-  PROBLEMS=$(sed 's/^/  /' "$SRC/problems.txt")
-  cp "$SRC/problems.txt" "$OUT/problems.txt"
-fi
-# Each run renders into a folder of its own in the app's temporary folder; one named by LACHING_SCREENSHOT_DIR stays.
-[ -n "$LACHING_SCREENSHOT_DIR" ] || rm -rf "$SRC"
-if [ -n "$PROBLEMS" ]; then
-  printf 'Problems (%s):\n%s\n' "$LANG_CODE" "$PROBLEMS" >&2
-  exit 1
-fi
-# shellcheck disable=SC2086
-stamps record $COPIED || echo "The shots weren't stamped, so the next run renders them again" >&2
+# The helper passes the smallest safe selection to the app and copies only requested PNGs.
+python3 "$TOOLS/capture-mac.py" "$OUT" "$BUNDLE" "$LANG_CODE" --env "$ENV_NAME" --work-dir "$ROOT/$MAC_DIR/build" \
+  --only="$ONLY" --themes="$THEMES" --hidden="$HIDDEN" --skin="$SKIN" $FORCE

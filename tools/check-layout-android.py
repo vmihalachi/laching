@@ -23,8 +23,8 @@ same folder. The emulators are killed at the end.
 
 An AVD and language whose last check passed with the same APK and the same settings (the shots and their env, --mode,
 --font-scale, the posture and orientation) is skipped, with a line saying so (stamps.py, its stamps in <work
-dir>/stamps); an AVD with every language skipped doesn't boot. An APK keeps every language's strings in one file, so a
-changed string checks every language again. --force checks every one, and so does --cold, which boots to check.
+dir>/stamps); an AVD with every language skipped doesn't boot. The SDK's aapt2 separates translated strings by
+language. Without a readable resource dump every language uses the whole APK. --force and --cold check every one.
 """
 
 from __future__ import annotations
@@ -136,19 +136,21 @@ def main() -> int:
     results: dict[tuple[str, str], list[str]] = {}
     stamp_of: dict[tuple[str, str], dict[str, str]] = {}
     pending: dict[str, list[str]] = {}
+    renders: dict[tuple[str, str], stamps.Render] = {}
     select = f"only={','.join(only)}"
     for device in devices:
         settings = {"device": device, "mode": args.mode, "fontScale": str(args.font_scale or ""),
                     "turned": repr(turned[device]), "plan": repr(plan[device])}
         for language in languages:
             stamp_of[(device, language)] = stamps.stamp(apk, language, settings)
-            fresh, why = stamps.check(out_root / f"android-{device}" / language, config.work_dir,
-                                      stamp_of[(device, language)], select, language, args.force or args.cold)
-            if fresh:
-                results[(device, language)] = []
-                log(f"  android-{device} {stamps.skip_line(language, why)}")
+            task = (device, language)
+            render = stamps.begin(out_root / f"android-{device}" / language, config.work_dir,
+                                  stamp_of[task], select, language, args.force or args.cold)
+            log(f"  android-{device} {render.describe(language)}")
+            if render.fresh:
+                results[task] = []
             else:
-                log(f"  android-{device} {stamps.render_line(language, why)}")
+                renders[task] = render
                 pending.setdefault(device, []).append(language)
     slots = threading.Semaphore(max(1, args.jobs))
 
@@ -183,13 +185,23 @@ def main() -> int:
                     began = time.monotonic()
                     out = folder / language
                     problems: list[str] = []
-                    for number, (extras, shots, _) in enumerate(plan[device]):
-                        try:
-                            emulator.run(app_id, component, language, sim.region(language).partition("_")[2], shots,
-                                         extras, out, clear=number == 0)
-                        except screens.STOPPED as error:
-                            problems.append(f"the run failed ({error})")
-                    problems += problems_in(out, [shot for _, shots, _ in plan[device] for shot in shots])
+                    render = renders[(device, language)]
+                    try:
+                        with render.destination(out) as target:
+                            requested = []
+                            for extras, shots, _ in plan[device]:
+                                group = [s for s in shots if not render.repair or s in render.windows]
+                                if not group:
+                                    continue
+                                try:
+                                    emulator.run(app_id, component, language, sim.region(language).partition("_")[2],
+                                                 group, extras, target, clear=not requested)
+                                except screens.STOPPED as error:
+                                    problems.append(f"the run failed ({error})")
+                                requested.extend(group)
+                            problems += problems_in(target, requested)
+                    except screens.STOPPED as error:
+                        problems.append(f"the run failed ({error})")
                     if not problems:  # a check that failed is never skipped
                         stamps.record(out, config.work_dir, stamp_of[(device, language)],
                                       [str(png) for png in out.glob("*.png")], select)

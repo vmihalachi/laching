@@ -103,7 +103,8 @@ app="$derived/Build/Products/Debug/Fixture.app/Contents/MacOS"
 mkdir -p "$app"
 cat > "$app/Fixture" <<'APP'
 #!/bin/sh
-out=$(mktemp -d)
+out="{self.root}/renders/screenshots-$$"
+mkdir -p "$out"
 echo "$LACHING_SCREENSHOT_MODE hidden=$LACHING_SCREENSHOT_HIDDEN skin=$LACHING_SCREENSHOT_SKIN themes=$LACHING_SCREENSHOT_THEMES $*" >> "{self.root / 'runs.log'}"
 printf png > "$out/panel-light.png"
 printf png > "$out/demo-light.png"
@@ -129,6 +130,18 @@ chmod +x "$app/Fixture"
                          ["panel hidden=1 skin= themes=", "panel hidden=0 skin= themes=", "all hidden=0 skin= themes=",
                           "all hidden=0 skin=auguste themes=", "panel hidden=1 skin= themes=dark,light"])
 
+        # A demo app can render more than requested. Repair just the changed file and preserve the other one.
+        self.run_script("screenshots.sh", "--force", str(out), "it")
+        panel = out / "panel-light.png"
+        os.utime(panel, (1, 1))
+        (out / "demo-light.png").unlink()
+        repaired = self.run_script("screenshots.sh", str(out), "it")
+        self.assertEqual(repaired.returncode, 0, repaired.stderr)
+        self.assertIn("demo-light.png is missing (skipped 1 unchanged shot(s))", repaired.stdout)
+        self.assertIn("demo hidden=0 skin= themes=light", (self.root / "runs.log").read_text().splitlines()[-1])
+        self.assertEqual(panel.stat().st_mtime, 1)
+        self.assertIn("skipped, 2 shot(s)", self.run_script("screenshots.sh", str(out), "it").stdout)
+
     def test_screenshots_build_with_the_shared_compilation_cache_unless_turned_off(self):
         self.fake("xcodebuild", f'echo "$*" > "{self.log}"\n')
         self.assertEqual(self.run_script("screenshots.sh", "--build-only").returncode, 0)
@@ -150,7 +163,8 @@ app="$derived/Build/Products/Debug/Fixture.app/Contents/MacOS"
 mkdir -p "$app"
 cat > "$app/Fixture" <<'APP'
 #!/bin/sh
-out=$(mktemp -d)
+out="{self.root}/renders/screenshots-$$"
+mkdir -p "$out"
 printf png > "$out/panel-light.png"
 case "$4" in  # -AppleLanguages (xx) -AppleLocale xx
 {cases}esac
@@ -268,7 +282,11 @@ elif command == "delete":
     save()
 elif command == "launch":
     out = Path(tempfile.mkdtemp())
-    (out / "home-light.png").write_bytes(b"png")
+    requested = os.environ.get("SIMCTL_CHILD_LACHING_SCREENSHOT_MODE")
+    if requested in ("all", "home"):
+        (out / "home-light.png").write_bytes(b"png")
+    if requested in ("all", "panel"):
+        (out / "panel-light.png").write_bytes(b"png")
     language = args[args.index("-AppleLanguages") + 1].strip("()")
     locale = args[args.index("-AppleLocale") + 1]
     with open({str(self.log)!r}, "a") as log:
@@ -298,6 +316,16 @@ elif command == "launch":
         names = [d["name"] for d in json.loads(state.read_text())["devices"]]
         self.assertEqual(sorted(names), ["fixture layout: iPad-Pro-13-inch-M5-12GB", "fixture layout: iPhone-SE-3rd-generation"],
                          "the templates stay, the clones go")
+
+        self.log.unlink()
+        home = checked / "ios-se" / "en" / "home-light.png"
+        os.utime(home, (1, 1))
+        (home.parent / "panel-light.png").unlink()
+        repaired = self.run_script("check-layout-ios.py", "--app", str(app), "--devices", "se", "en")
+        self.assertEqual(repaired.returncode, 0, repaired.stderr)
+        self.assertIn("run en en_US panel -", self.log.read_text())
+        self.assertEqual(home.stat().st_mtime, 1)
+        self.assertIn("skipped 1 unchanged shot(s)", repaired.stdout + repaired.stderr)
 
         self.log.unlink()
         passing = self.run_script("check-layout-ios.py", "--app", str(app), "--devices", "se", "--only", "home", "en")
@@ -486,6 +514,16 @@ while not (state / "killed").exists():
         self.assertEqual(skipped.returncode, 0, skipped.stdout + skipped.stderr)
         self.assertRegex(skipped.stdout + skipped.stderr, r"android-Pixel_8 en: skipped, 2 shot\(s\) unchanged since ")
         self.assertFalse(self.log.exists(), "no emulator, no adb")
+        light = checked / "en" / "today-light.png"
+        os.utime(light, (1, 1))
+        (checked / "en" / "today-dark.png").unlink()
+        repaired = self.run_script("check-layout-android.py", "--apk", str(apk), "--devices", "Pixel_8", "--only", "today",
+                                   "en", env=env)
+        self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+        self.assertIn("skipped 1 unchanged shot(s)", repaired.stdout + repaired.stderr)
+        self.assertEqual(light.stat().st_mtime, 1)
+        self.log.unlink()
+        (state / "killed").unlink()
         apk.write_bytes(b"another apk")
         rebuilt = self.run_script("check-layout-android.py", "--apk", str(apk), "--devices", "Pixel_8", "--only", "today",
                                   "en", env=env)
@@ -1517,6 +1555,17 @@ class MicrosoftStoreScreenshotTests(FixtureAppTestCase):
         return subprocess.run([sys.executable, str(TOOLS / "store-screenshots.py"), "--canvas", "microsoft", *args],
                               cwd=self.root, capture_output=True, encoding="utf8")
 
+    def test_microsoft_skips_composition_but_still_checks_the_captures(self):
+        first = self.run_tool()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        again = self.run_tool()
+        self.assertEqual(again.stdout, first.stdout)
+        self.assertEqual(again.stderr.count("skipped,"), 2, again.stderr)
+        forced = self.run_tool("--only", "panel", "--force")
+        self.assertEqual(forced.stderr.count("rendering, --force"), 1, forced.stderr)
+        (self.captures / "home-dark.png").unlink()
+        self.assertIn("capture it first", self.run_tool().stderr)
+
     def test_centers_each_capture_unscaled_in_upload_order(self):
         stale = self.out / "en" / "9-gone-light.png"
         self.window(stale, (100, 100))
@@ -1862,6 +1911,28 @@ class IosStoreScreenshotTests(FixtureAppTestCase):
         return subprocess.run([sys.executable, str(TOOLS / "store-screenshots.py"), *args], cwd=self.root,
                               capture_output=True, encoding="utf8")
 
+    def test_only_the_affected_language_or_shared_portrait_height_is_redrawn(self):
+        for language in ("it", "en"):
+            self.screens("iphone", (500, 900), language)
+        args = ("--canvas", "iphone", "--lang", "all")
+        first = self.run_tool(*args)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        path = self.root / "captions.json"
+        data = json.loads(path.read_text("utf8"))
+        data["it"][0]["ios"]["headline"] = ["OGGI"]
+        data["en"][0]["note"] = "Hidden by the iOS copy."
+        path.write_text(json.dumps(data), "utf8")
+        again = self.run_tool(*args)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(again.stderr.count("skipped,"), 3, again.stderr)
+        self.assertIn("it/1-today-light.png: rendering, the caption changed", again.stderr)
+        data["it"][0]["ios"]["headline"] = ["OGGI", "DOMANI", "SEMPRE"]
+        path.write_text(json.dumps(data), "utf8")
+        changed = self.run_tool(*args)
+        self.assertEqual(changed.returncode, 0, changed.stderr)
+        self.assertEqual(changed.stderr.count("skipped,"), 2, changed.stderr)
+        self.assertIn("it/2-panel-light.png: rendering, the layout changed", changed.stderr)
+
     def test_each_device_from_its_captures_to_push_pys_folder(self):
         out = self.root / "store-listing" / "apple"
         for device, size in (("iphone", (1320, 2868)), ("ipad", (2064, 2752)), ("duo", (1398, 2034))):
@@ -1984,6 +2055,37 @@ class MacAndroidStoreScreenshotTests(FixtureAppTestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
+
+    def test_store_images_skip_only_unchanged_inputs_and_outputs(self):
+        first = self.run_tool()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        panel, home = [self.root / name for name in first.stdout.splitlines()]
+        for path in panel, home:
+            os.utime(path, (1, 1))
+        self.captions["en"][0]["note"] = "One correction."
+        (self.root / "captions.json").write_text(json.dumps(self.captions), "utf8")
+        edited = self.run_tool()
+        self.assertEqual(edited.returncode, 0, edited.stderr)
+        self.assertEqual(edited.stdout, first.stdout, "stdout still lists every requested image in upload order")
+        self.assertIn("1-panel-light.png: rendering, the caption changed", edited.stderr)
+        self.assertIn("2-home-dark.png: skipped, 1 shot(s) unchanged", edited.stderr)
+        self.assertGreater(panel.stat().st_mtime, 1)
+        self.assertEqual(home.stat().st_mtime, 1)
+        self.screen(self.captures / "panel-light.png", (900, 600))
+        home.write_bytes(b"edited")
+        repaired = self.run_tool()
+        self.assertEqual(repaired.returncode, 0, repaired.stderr)
+        self.assertIn("the capture changed", repaired.stderr)
+        self.assertIn("2-home-dark.png changed since its render", repaired.stderr)
+        self.assertEqual(self.run_tool().stderr.count("skipped,"), 2)
+        forced = self.run_tool("--force")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.assertEqual(forced.stderr.count("rendering, --force"), 2)
+        self.data["screenshots"]["store"]["palette"] = {"dark": {"paper": "#202020"}}
+        self.write_config()
+        changed = self.run_tool()
+        self.assertIn("1-panel-light.png: skipped", changed.stderr)
+        self.assertIn("2-home-dark.png: rendering, the layout changed", changed.stderr)
 
     def test_google_play_limits_each_side(self):
         tool = self.load_tool()
