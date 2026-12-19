@@ -28,7 +28,6 @@ import type { Language, Locale } from "./types.js";
 export type { JsonValue, Language, Locale } from "./types.js";
 export { flattenKeys, readPath, assertSameLocaleKeys } from "./locales.js";
 export {
-  appleIcon,
   escapeAttr,
   escapeHtml,
   inlineLanguageSwitcher,
@@ -39,7 +38,9 @@ export {
   renderTemplate,
   scriptJson,
   themeScript,
+  storeButton,
   type MoreFromApp,
+  type StoreButtonOptions,
 } from "./html.js";
 export {
   alternates,

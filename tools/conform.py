@@ -53,7 +53,7 @@ SCRIPT_SUFFIXES = {".py", ".sh", ".ps1"}
 RETIRED = {"store-packages": "windows/store-release.ps1"}
 # Where an app's workflow builds its own Store packages.
 FORKED_BUILD = re.compile(r"GenerateAppxPackageOnBuild|makeappx|smoke-package")
-REUSABLE = re.compile(r"uses:\s*['\"]?[\w.-]+/laching/\.github/workflows/([\w.-]+)\.ya?ml@([\w./-]+)")
+REUSABLE = re.compile(r"(?m)^[ \t]*uses:[ \t]*['\"]?[\w.-]+/laching/\.github/workflows/([\w.-]+)\.ya?ml@([\w./-]+)")
 SKIPPED_DIRS = {"node_modules", "build", ".git"}
 # An app's workflows named like the ones Laching ships (by name without the extension) → the reusable workflow it calls.
 CALLERS = {"core": "core-linux", "regenerate-vectors": "vectors-linux"}
@@ -219,6 +219,33 @@ def workflow_code(root: Path, name: str) -> str | None:
     except (OSError, UnicodeDecodeError):
         return None
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def landing_workflow_problems(config: companion.Config, allowed: set[str]) -> list[str]:
+    """The landing may be a gitlink. Its own workflows are absent from the app's git ls-files."""
+    root = config.path("landing.dir")
+    if not root or root == config.root or not root.is_dir():
+        return []
+    tag = config.get("laching.tag")
+    problems = []
+    deploy = False
+    for path in companion.workflow_files(root):
+        name = companion.rel(path, config.root)
+        if path.stem == "deploy":
+            deploy = True
+        if name in allowed:
+            continue
+        code = workflow_code(config.root, name) or ""
+        calls = REUSABLE.findall(code)
+        for workflow, ref in calls:
+            if tag and ref != tag:
+                problems.append(f"{name}: calls {workflow}.yml@{ref}, but the app pins Laching {tag}: call it @{tag}")
+        if path.stem == "deploy" and (not any(w == "landing-deploy" for w, _ in calls)
+                                      or re.search(r"(?m)^\s*(?:runs-on|steps):", code)):
+            problems.append(f"{name}: call Laching's landing-deploy.yml@{tag or 'vX.Y.Z'} instead of copying its steps")
+    if not deploy and companion.landing_pin(config):
+        problems.append(f"{companion.rel(root, config.root)}/.github/workflows: no deploy.yml calls landing-deploy.yml")
+    return problems
 
 
 def workflow_problems(config: companion.Config, files: list[str]) -> list[str]:
@@ -729,7 +756,8 @@ def problems(config: companion.Config) -> list[str]:
     allowed = {entry["path"] for entry in config.get("conform.allow", [])}
     files = tracked(config.root)
     return (wrapper_problems(config, files, allowed) + workflow_problems(config, files)
-            + shared_workflow_problems(config, files, allowed) + dispatch_problems(config, files, allowed)
+            + landing_workflow_problems(config, allowed) + shared_workflow_problems(config, files, allowed)
+            + dispatch_problems(config, files, allowed)
             + hook_problems(config, files, allowed) + skill_problems(config)
             + review_problems(config, allowed) + skill_link_problems(config, allowed)
             + store_problems(config) + agents_problems(config, files, allowed)

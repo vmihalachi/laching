@@ -425,6 +425,35 @@ class BumpTests(PinsTestCase):
         (self.root / "companion.json").write_text(json.dumps(data, indent=2) + "\n", "utf8")
         return landing
 
+    def test_the_landing_workflow_moves_even_when_the_kit_did_not_ship(self):
+        landing = self.landing()
+        self.npm = ["0.4.0"]
+        workflow = landing / ".github/workflows/deploy.yaml"
+        workflow.parent.mkdir(parents=True)
+        call = "vmihalachi/laching/.github/workflows/landing-deploy.yml@"
+        text = f"# uses: {call}v0.1.0\njobs:\n  landing:\n    uses: '{call}users/vlad/test'\n"
+        workflow.write_text(text, "utf8")
+        code, out = self.cli("pins")
+        self.assertEqual(code, 1, out)
+        self.assertIn("landing/.github/workflows/deploy.yaml landing-deploy.yml@", out)
+        code, out = self.cli("bump", "0.6.0")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(workflow.read_text("utf8"), text.replace("users/vlad/test", "v0.6.0"))
+        self.assertIn('"@laching/landing": "0.4.0"', (landing / "package.json").read_text("utf8"))
+        self.assertTrue(companion.pins_agree(companion.pins(companion.load())))
+
+    def test_bump_does_not_mix_with_an_uncommitted_landing_workflow(self):
+        landing = self.landing()
+        git(landing, "init", "-q")
+        workflow = landing / ".github/workflows/deploy.yml"
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text("    uses: vmihalachi/laching/.github/workflows/landing-deploy.yml@v0.5.0\n", "utf8")
+        before = self.files()
+        code, out = self.cli("bump", "0.6.0")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("landing/.github/workflows", out)
+        self.assertEqual(before, self.files())
+
     def test_the_landing_page_takes_npms_newest_at_or_below_the_release(self):
         landing = self.landing()
         self.npm = ["0.0.0-stage", "0.4.0", "0.5.0", "0.5.1", "0.7.0"]

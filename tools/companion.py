@@ -523,7 +523,7 @@ _PACKAGE_EXACT = r'exact:\s*"([^"]+)"'
 _SPEC_EXACT = r"(?:exactVersion|exact):\s*\"?([0-9][^\s\"]*)"
 _NUGET = re.compile(r'Include="(Laching\.[A-Za-z.]+)"\s+Version="([^"]+)"')
 _COMPANION_TAG = re.compile(r'"laching"\s*:\s*\{[^{}]*?"tag"\s*:\s*"([^"]*)"')
-_WORKFLOW_REF = re.compile(r"[\w.-]+/laching/\.github/workflows/([\w.-]+\.ya?ml)@([\w./-]+)")
+_WORKFLOW_REF = re.compile(r"""(?m)^[ \t]*uses:[ \t]*['"]?[\w.-]+/laching/\.github/workflows/([\w.-]+\.ya?ml)@([\w./-]+)""")
 _LANDING_PACKAGE = "@laching/landing"
 _LANDING_DEPENDENCY = re.compile(r'"@laching/landing"\s*:\s*"[~^]?(\d+\.\d+\.\d+)"')
 _LOCKFILES = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock")
@@ -571,10 +571,19 @@ def _submodule_tag(submodule: Path) -> str:
 _UNPINNED = "(not pinned to a version)"
 
 
+def workflow_files(root: Path) -> list[Path]:
+    """The actual workflow files of an app or a separately checked out landing."""
+    folder = root / ".github" / "workflows"
+    if not folder.is_dir() or not folder.resolve().is_relative_to(root.resolve()):
+        return []
+    return sorted(file for file in folder.iterdir()
+                  if file.suffix in (".yml", ".yaml") and not file.is_symlink() and file.is_file())
+
+
 def pin_sites(config: Config) -> list[Pin]:
     """Every place the Laching release is pinned: the submodule's tag, companion.json's `laching.tag`, the `exact:` of
     the core package's Package.swift, the `exactVersion`/`exact` of the XcodeGen spec, every `Laching.*` NuGet
-    reference under the Windows folder, every call of one of Laching's reusable workflows (`uses: .../laching/.github/
+    reference under the Windows folder, every app or landing call of a reusable workflow (`uses: .../laching/.github/
     workflows/windows-release.yml@vX.Y.Z`) and, for an app with an Android side, the `lachingVersion` of the submodule's
     `kotlin/gradle.properties` (the Gradle build the app includes). A place the app doesn't have is left out."""
     found: list[Pin] = []
@@ -593,11 +602,12 @@ def pin_sites(config: Config) -> list[Pin]:
             for match in _NUGET.finditer(read_text(file)):
                 found.append(Pin(f"{rel(file, config.root)} {match.group(1)}", match.group(2), file, match.span(2),
                                  match.group(1)))
-    workflows = config.root / ".github" / "workflows"
-    if workflows.is_dir():
-        for file in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
-            for match in _WORKFLOW_REF.finditer(read_text(file)):
-                found.append(Pin(f"{rel(file, config.root)} {match.group(1)}@", match.group(2), file, match.span(2)))
+    workflows = workflow_files(config.root)
+    if (landing := config.path("landing.dir")) and landing != config.root:
+        workflows.extend(workflow_files(landing))
+    for file in workflows:
+        for match in _WORKFLOW_REF.finditer(read_text(file)):
+            found.append(Pin(f"{rel(file, config.root)} {match.group(1)}@", match.group(2), file, match.span(2)))
     if config.get("android") and (gradle := _kotlin_properties(config)) and gradle.is_file():
         match = _GRADLE_VERSION.search(read_text(gradle))
         # No file of its own to rewrite: `bump` moves the submodule and this moves with it.
@@ -985,6 +995,12 @@ def _bump_alone(config: Config) -> None:
     leaves the checkout behind a gitlink it moved), and the changes inside it are `_fetch_tag`'s. An app outside Git is
     let through, and one without an origin is checked for changes alone."""
     root = config.root
+    # The parent status below ignores dirty submodules. Protect the landing workflow before moving any pin.
+    if (landing := config.path("landing.dir")) and (landing / ".git").exists():
+        status = git(landing, "status", "--porcelain", "--", ".github/workflows")
+        if status.returncode or status.stdout.strip():
+            raise PinError(f"cannot safely update {rel(landing, root)}/.github/workflows: check the landing's "
+                           "git status and commit or stash its workflow changes first")
     if (top := _app_top(config)) is None:
         return
     pathspec = ["--", ":/", f":(exclude,top,literal){inside}"] if (inside := _submodule_in_app(config, top)) else []

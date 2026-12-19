@@ -243,6 +243,21 @@ class ConformTests(FixtureAppTestCase):
         self.edit_config(lambda data: data["windows"].pop("app"))
         self.assertFalse(any("no workflow calls" in p for p in self.problems()), "only an app with windows.app")
 
+    def test_landing_deploy_is_a_short_caller_at_the_app_pin(self):
+        self.edit_config(lambda data: data.update(landing={"dir": "www"}))
+        self.write("www/package.json", '{"devDependencies":{"@laching/landing":"0.4.0"}}')
+        path = "www/.github/workflows/deploy.yml"
+        self.assertTrue(any("no deploy.yml" in p for p in self.problems()))
+        call = "    uses: vmihalachi/laching/.github/workflows/landing-deploy.yml@v0.5.0\n"
+        self.write(path, "# " + call + "jobs:\n  local: # " + call)
+        self.assertTrue(any("instead of copying" in p for p in self.problems()))
+        self.write(path, "jobs:\n  check:\n" + call.replace("v0.5.0", "v0.4.0"))
+        self.assertTrue(any("calls landing-deploy.yml@v0.4.0" in p for p in self.problems()))
+        self.write(path, "jobs:\n  check:\n" + call + "  copy:\n    steps:\n      - run: npm ci\n")
+        self.assertTrue(any("instead of copying" in p for p in self.problems()))
+        self.write(path, "jobs:\n  check:\n" + call)
+        self.assertEqual(self.problems(), [])
+
     def test_macos_workflow_refs_are_checked_against_the_same_release(self):
         self.write(".github/workflows/macos.yml", "jobs:\n  test:\n"
                    "    uses: vmihalachi/laching/.github/workflows/macos-app.yml@v0.4.0\n")
