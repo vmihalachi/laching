@@ -14,10 +14,6 @@ export function scriptJson(value: unknown) {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-/** The Apple logo, for a Mac App Store button. */
-export const appleIcon =
-  '<svg class="store-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>';
-
 const globeIcon =
   '<svg class="globe" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/></svg>';
 
@@ -90,20 +86,38 @@ export function langRedirectScript(
   )}; const saved = localStorage.getItem("lang"); const wanted = (saved || navigator.languages?.[0] || navigator.language || "").toLowerCase(); const base = wanted.split("-")[0]; const path = saved ? paths[wanted] : skip.some((tag) => wanted.startsWith(tag)) ? undefined : paths[wanted] || paths[base] || Object.entries(paths).find(([code]) => code.split("-")[0] === base)?.[1]; if (path) location.replace(path + location.hash); } catch {}</script>`;
 }
 
-/**
- * The Mac App Store button (`.button`, `.button-big` when `big`), or "coming soon" (`locale.store.soon`) while there's
- * no listing; `locale.store.mac` labels the link.
- */
+/** Localized text for one listing. A missing URL renders the availability message without a link. */
+export interface StoreButtonOptions {
+  url: string | null;
+  label: string;
+  soon: string;
+  /** The optional data-store used by a landing that puts the visitor's platform first. */
+  store?: string;
+  /** Base class, also used for the -big and -soon modifiers. Defaults to button. */
+  className?: string;
+  big?: boolean;
+}
+
+/** Render a store link or a plain availability message. The landing supplies all copy and needs no artwork. */
+export function storeButton({
+  url,
+  label,
+  soon,
+  store,
+  className = "button",
+  big,
+}: StoreButtonOptions) {
+  const base = escapeAttr(className);
+  const classes = `${base}${url ? "" : ` ${base}-soon`}${big ? ` ${base}-big` : ""}`;
+  const attrs = `class="${classes}"${store ? ` data-store="${escapeAttr(store)}"` : ""}`;
+  return url
+    ? `<a ${attrs} href="${escapeAttr(url)}"><span>${escapeHtml(label)}</span></a>`
+    : `<span ${attrs}><span>${escapeHtml(soon)}</span></span>`;
+}
+
+/** The default Mac App Store button, using the locale's store.mac and store.soon. */
 export function macStoreButton(appStoreUrl: string | null, locale: Locale, big: boolean) {
-  const size = big ? " button-big" : "";
-  if (!appStoreUrl) {
-    return `<span class="button button-soon${size}">${appleIcon}<span>${escapeHtml(
-      locale.store.soon,
-    )}</span></span>`;
-  }
-  return `<a class="button${size}" href="${escapeAttr(appStoreUrl)}">${appleIcon}<span>${escapeHtml(
-    locale.store.mac,
-  )}</span></a>`;
+  return storeButton({ url: appStoreUrl, label: locale.store.mac, soon: locale.store.soon, big });
 }
 
 /** One sibling app in a "More from" list, its labels already in the page's language. */

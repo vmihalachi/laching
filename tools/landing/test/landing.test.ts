@@ -13,7 +13,9 @@ import {
   headersFile,
   icoFromPngs,
   langRedirectScript,
+  macStoreButton,
   socialAssets,
+  storeButton,
   themeScript,
   type Language,
   type LandingCheckOptions,
@@ -30,6 +32,34 @@ const locales = Object.fromEntries(
     JSON.parse(readFileSync(join(root, `src/i18n/${code}.json`), "utf8")),
   ]),
 );
+
+describe("text store buttons", () => {
+  const locale = { store: { mac: "Mac & iOS", soon: "Presto <qui>" } };
+
+  it("uses localized link text or a plain announcement, including the big variant", () => {
+    expect(macStoreButton("https://apps.apple.com/?a=1&b=2", locale, false)).toBe(
+      '<a class="button" href="https://apps.apple.com/?a=1&amp;b=2"><span>Mac &amp; iOS</span></a>',
+    );
+    expect(macStoreButton(null, locale, true)).toBe(
+      '<span class="button button-soon button-big"><span>Presto &lt;qui&gt;</span></span>',
+    );
+  });
+
+  it("preserves platform hooks and escapes both the store and the label", () => {
+    const options = {
+      store: 'windows"',
+      className: "store",
+      label: "Store <Win>",
+      soon: "In arrivo",
+    };
+    expect(storeButton({ ...options, url: "https://apps.microsoft.com/" })).toBe(
+      '<a class="store" data-store="windows&quot;" href="https://apps.microsoft.com/"><span>Store &lt;Win&gt;</span></a>',
+    );
+    expect(storeButton({ ...options, url: null })).toBe(
+      '<span class="store store-soon" data-store="windows&quot;"><span>In arrivo</span></span>',
+    );
+  });
+});
 
 function landing(overrides: Partial<Parameters<typeof companionLanding>[0]> = {}) {
   return companionLanding({

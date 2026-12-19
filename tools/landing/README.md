@@ -75,6 +75,56 @@ themselves. `pages` adds hand-written pages beyond the legal ones (a comparison,
 lists, with canonical, hreflang and sitemap entries among those languages only. `csp.mediaSrc` allows recorded audio,
 `headers` adds `_headers` rules, `extraPlugins` runs the app's own plugins between the hosting and social-asset ones.
 
+## Store links
+
+`macStoreButton(appStoreUrl, locale, big)` uses `locale.store.mac` for a live link and `locale.store.soon` for a
+plain message when the URL is null. For other stores use `storeButton({ url, label, soon, store, big })`. The optional
+`store` sets `data-store` for platform ordering. `className` defaults to `button` and supplies the base of the
+`-soon` and `-big` modifiers. Labels and attributes are escaped. Supply the published listing URL or null.
+
+The landings use localized text. Remove `appleIcon` imports and inline drawings of store logos when upgrading.
+The package includes no badge artwork, remote scripts or fonts. If a landing later uses a badge, get the localized
+file directly from the store. [Apple's badge guidelines](https://developer.apple.com/app-store/marketing/guidelines/)
+specify the unmodified artwork, at least 40 px high on screen with a quarter of its height clear around it,
+and the App Store badge first when several badges appear together. The text links use no such artwork.
+
+## Checking and deploying a landing
+
+Each landing keeps its triggers and concurrency policy. In `.github/workflows/deploy.yml` use the release tag
+from the parent app's `companion.json` in place of `vX.Y.Z` and the site's default branch in place of `main`.
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  landing:
+    uses: vmihalachi/laching/.github/workflows/landing-deploy.yml@vX.Y.Z
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN || '' }}
+```
+
+Commit `package-lock.json`. With Node 24 the shared workflow runs `npm ci`, `vp check`, `npm run build`, `vp test run`,
+`laching-landing check` and `npm run site-check` in that order. Only a push to the default branch or an explicit
+dispatch on it can deploy. That step uses the calling repository's `CLOUDFLARE_API_TOKEN` secret and
+`CLOUDFLARE_ACCOUNT_ID` variable. The reusable workflow owns the Wrangler version. No deployment credentials are
+needed to test a pull request.
+
+The app's `companion.py pins` and `bump` cover these workflow refs independently of the kit's npm version. Commit
+the landing workflow and lockfile in its repository before updating the app's gitlink. A dirty landing workflow
+stops a bump before any pins move.
+
 ## Recorded voices
 
 `createVoices(voiceDir)` reads a character's recordings for the page: the `manifest.json` that `tools/voice.py` writes

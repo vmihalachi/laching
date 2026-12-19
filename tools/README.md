@@ -244,7 +244,10 @@ fail when the app drifts from the tools (each rule: `conform.py`'s docstring):
 - **The reusable workflows**, at the release the app pins: an app with `windows.app` calls both
   `windows-release.yml` and `windows-app.yml`, and no workflow of its own publishes, smoke-tests or bundles Store
   packages, and an app with `mac` calls `macos-app.yml`. Every call of a Laching reusable workflow must name the pinned
-  release. An app's `core.yml` calls `core-linux.yml`, its `regenerate-vectors.yml` calls `vectors-linux.yml`, and its
+  release, including calls inside `landing.dir/.github/workflows/`. The landing's `deploy.yml` calls
+  [`landing-deploy.yml`](landing/README.md#checking-and-deploying-a-landing). `pins` checks those workflow tags and
+  `bump` moves them even when the kit keeps its previous npm version. Commit the landing changes there first, then
+  its gitlink in the app. An app's `core.yml` calls `core-linux.yml`, its `regenerate-vectors.yml` calls `vectors-linux.yml`, and its
   `copilot-setup-steps.yml` runs `scripts/setup-linux.sh` ([Linux checks](#linux-checks)).
 - **A workflow only a dispatch starts doesn't cancel its runs.** With `workflow_dispatch` as its only trigger, no push
   supersedes a run, so `cancel-in-progress: true` would only let a second dispatch on the same branch cancel a run
