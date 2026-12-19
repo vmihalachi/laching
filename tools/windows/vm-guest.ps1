@@ -99,6 +99,27 @@ function Exit-Steps {
     exit 0
 }
 
+# Each command has its own PowerShell process. A prior build may have restored the app but never the tests.
+function Set-RestoreHttpCache([string]$Version, [string[]]$Projects) {
+    if (Test-Path Env:RestoreNoHttpCache) { return }
+    foreach ($project in $Projects) {
+        # The guest keeps obj across syncs. Without a successful restore at this pin, an old feed index can
+        # report NU1102 for a package already listed. Keep the global packages and every other process alone.
+        $file = Join-Path $Root "$project/obj/project.nuget.cache"
+        try {
+            $restore = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            $packages = @($restore.expectedPackageFiles -match '[\\/]laching\.[^\\/]+\.nupkg\.sha512$')
+            if ($restore.success -and $packages.Count -and -not ($packages -notlike "*.$Version.nupkg.sha512")) {
+                continue
+            }
+        } catch {
+            # No previous restore, or a cache format we don't recognize.
+        }
+        $env:RestoreNoHttpCache = 'true'
+        return
+    }
+}
+
 function Get-GuestPlatform {
     if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { return 'ARM64' }
     return 'x64'
