@@ -133,6 +133,11 @@ where the app's rules allow.
    `AFTER_APPROVAL` goes live on its own once Apple approves; `MANUAL` (or unset) waits for the owner's **Release**.
    Change it in `companion.json`, never by hand in App Store Connect, so the next push doesn't flip it back.
 
+   For apps with platform templates, preview a version-only submission with
+   `python3 laching/tools/store/review.py --mac mac-<version>-<build>`. Only if the owner explicitly requests API
+   submission after testing this build, add `--submit` and the printed `--tested TAG@COMMIT`. After any interruption,
+   preview again in the same clone. Leave unrelated items and unresolved reviews for the owner.
+
 ## 5. Wrap up
 
 - Tag `mac-<version>-<build>` (for example `mac-1.0-4`) on the release commit once

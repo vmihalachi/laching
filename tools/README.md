@@ -748,6 +748,25 @@ Add `--create` for a new version. Review the preview before `--apply`. The tool 
 the notes field of the review details and reads it back. A replacement archive supplies a new build number.
 Without templates the existing `store.apple.review.notes` file still works.
 
+### `store/review.py`
+
+Preview one or both platform releases from an archive or its release tag. The preview uses GET only.
+
+```sh
+python3 laching/tools/store/review.py --mac mac-2.0-15 --ios ios-2.0-9
+```
+
+Check the tag's commit and CI gate, TestFlight, attached build, pending items, release mode, listing and
+platform instructions. The owner tests these exact builds and explicitly approves submission. Only then add
+`--submit` and the printed `--tested TAG@COMMIT` for every selected platform. A replacement needs new approval.
+Submit a version alone. Handle purchases or other extra review items with the owner in App Store Connect.
+
+After an interruption, repeat the preview from the same clone. The tool records the pending operation and IDs
+in the shared Git directory (`apple-review-mac.json` or `apple-review-ios.json`). It skips sent versions and
+can resume a matching single-item draft or its own empty draft. An uncertain write is never repeated automatically.
+If the next preview still reports an unresolved request, inspect the submission with the owner before reconciling
+the local record. This command never cancels reviews, changes the release mode or edits an attachment.
+
 ### `store/import.py`
 
 A Partner Center import folder, always in parts of at most 20 MB and 6 languages (`partN/`, imported one after another:

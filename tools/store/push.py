@@ -204,7 +204,9 @@ def make_token(key_id, issuer, key_path, now=None):
 
 
 class ApiError(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 # A network failure (timeout, reset, DNS, an answer cut short) rather than an answer from the server: every OSError,
@@ -216,6 +218,8 @@ TIMEOUT = 120
 
 
 class Client:
+    retry_writes = True
+
     def __init__(self):
         key_id, issuer = os.environ.get("ASC_KEY_ID"), os.environ.get("ASC_ISSUER_ID")
         if not key_id or not issuer:
@@ -234,6 +238,7 @@ class Client:
             self.token, self.minted = make_token(*self.key), time.time()
         url = path if path.startswith("http") else API + path
         data = json.dumps(body).encode() if body is not None else None
+        retry = method == "GET" or self.retry_writes
         for attempt in range(5):
             req = urllib.request.Request(url, data=data, method=method, headers={
                 "Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
@@ -242,7 +247,7 @@ class Client:
                     raw = response.read()
                     return json.loads(raw) if raw else None
             except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503) and attempt < 4:
+                if retry and e.code in (429, 500, 502, 503) and attempt < 4:
                     time.sleep(2 ** attempt)
                     continue
                 detail = e.read().decode(errors="replace")
@@ -250,10 +255,10 @@ class Client:
                     detail = "; ".join(x.get("detail") or x.get("title", "") for x in json.loads(detail)["errors"])
                 except (ValueError, KeyError, TypeError):
                     pass
-                raise ApiError(f"{method} {url.removeprefix(API)}: {e.code} {detail}") from None
+                raise ApiError(f"{method} {url.removeprefix(API)}: {e.code} {detail}", e.code) from None
             except NETWORK_ERRORS as e:
                 # A POST that timed out may have gone through, so only the requests that are safe to repeat are.
-                if method != "POST" and attempt < 4:
+                if retry and method != "POST" and attempt < 4:
                     time.sleep(2 ** attempt)
                     continue
                 raise ApiError(f"{method} {url.removeprefix(API)}: {e}") from None
