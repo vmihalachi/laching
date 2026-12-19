@@ -16,6 +16,10 @@ build of the app made before the first of them, however many languages follow; a
 already captured there, from the same strings, isn't captured again, and screenshots.sh says so: --force captures it);
 for an Android canvas, screenshots.out.
 
+Each composed image is also stamped. If its capture, displayed words, layout, fonts, tools and output bytes haven't
+changed, the existing image stays in place. The paths still go to stdout, the reasons to stderr. --force composes
+every chosen image whether or not its stamp matches.
+
 Needs Python 3.11 or later with Pillow 13 or later (older Pillows have heap overflows), for example a venv's
 (pillowcheck.py's SUGGESTED_VENV, as screens.py), and stops with one line naming the install command otherwise, before
 it imports PIL: no other Python runs instead, so macOS's /usr/bin/python3 (3.9, Pillow 11.3 at most) never does.
@@ -53,7 +57,7 @@ each device's own numbers, sized for touch; the iPad's captures lose the simulat
 `ios` object replaces its fields there. The captures: the folder given, else build/store-captures/ios/<canvas>/<language>
 (the app's own simulator run puts them there; a missing one stops the run before anything is written). The images go
 where push.py takes them, <store.dir>/<store.apple.ios.iphoneScreenshots, ipadScreenshots or duoScreenshots;
-apple/<canvas> by default>/<language> (--out DIR: DIR/<language>), the folder's old PNGs first.
+apple/<canvas> by default>/<language> (--out DIR: DIR/<language>), removing obsolete PNGs on a whole render.
 
 `microsoft` needs no captions or fonts (Partner Center shows each caption under its image): each Windows capture
 named in `store.microsoft.shots` (file names without .png, upload order, one per line of ms.captions) is centered at
@@ -62,7 +66,7 @@ its own size, never scaled so its text stays sharp, on a 3840 × 2160 backdrop w
 `store.microsoft.shadow` ({offset, light, dark}) swaps the soft shadow for a hard one, a block of that color offset by
 `offset` px right and down.
 The images go to <store.dir>/<store.microsoft.screenshots, microsoft/screenshots by default>/<language> (--out DIR:
-DIR/<language>), named <n>-<shot>.png, where import.py takes them; the folder's old PNGs go first. --lang all is every
+DIR/<language>), named <n>-<shot>.png, where import.py takes them; a whole render removes obsolete PNGs. --lang all is every
 language of the app. The captures: the folder given, else windows.screenshots for the source language and, for any
 other, the windows the shots need captured in that language first, every such language in one run (`screenshots.ps1
 -Only … -Front -Language a,b,…` into build/store-captures/microsoft/<language>; from a Mac through one
@@ -80,6 +84,7 @@ anything is captured; a capture larger than the canvas is then fine.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -93,9 +98,11 @@ import pillowcheck  # noqa: E402
 
 pillowcheck.need("store-screenshots")  # before PIL is imported: an older one has heap overflows
 
+import PIL  # noqa: E402
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont  # noqa: E402
 
 import companion  # noqa: E402
+import stamps  # noqa: E402
 
 ANDROID_CANVASES = {"android-phone": (1080, 1920), "android-tablet": (2560, 1600)}
 # The App Store's iPhone 6.9", iPad 13" and iPhone Duo sizes, the largest it takes.
@@ -154,12 +161,38 @@ PLATFORMS = {"android-phone": "android", "android-tablet": "android", "microsoft
              **{canvas: "ios" for canvas in IOS_CANVASES}}
 
 
+class Composition:
+    """One already captured window and the inputs that determine its store image."""
+
+    REASONS = (("app", "the capture changed"), ("strings", "the caption changed"), ("settings", "the layout changed"))
+
+    def __init__(self, path: Path, work_dir: Path, capture: Path, layout: dict, caption: dict | None = None):
+        self.path, self.work_dir = path, work_dir
+        words = json.dumps(caption, sort_keys=True).encode()
+        settings = {"tool": stamps.file_digest(Path(__file__)), "pillow": PIL.__version__, **layout}
+        self.current = stamps.parts(stamps.file_digest(capture.resolve()), hashlib.sha256(words).hexdigest(), settings)
+
+    def needs_render(self, force: bool) -> bool:
+        path = self.path
+        fresh, why = stamps.check(path.parent, self.work_dir, self.current, path.name, force=force, reasons=self.REASONS)
+        describe = stamps.skip_line if fresh else stamps.render_line
+        print(describe(f"{path.parent.name}/{path.name}", why), file=sys.stderr)
+        if not fresh:
+            stamps.invalidate(path.parent, self.work_dir, path.name)
+        return not fresh
+
+    def save(self, image: Image.Image) -> None:
+        image.save(self.path, optimize=True)
+        stamps.record(self.path.parent, self.work_dir, self.current, [self.path.name], self.path.name)
+
+
 class Settings:
     """One canvas's composition for one language: its size, colors, style and fonts from companion.json, and where the
     captures are read from and the images written to."""
 
     def __init__(self, config: companion.Config, canvas: str, captures: Path, out: Path, language: str):
         store = config.require("screenshots.store")
+        self.work_dir = config.work_dir
         self.canvas, self.captures, self.out, self.language = canvas, captures, out, language
         if canvas == "mac":
             self.width, self.height = (int(v) for v in store.get("size", [2880, 1800]))
@@ -190,7 +223,17 @@ class Settings:
         digits = len(str(len(captions))) if self.canvas in IOS_CANVASES else 1  # 01-… past nine, sorting in order
         return [f"{i:0{digits}}-{shot_name(caption)}.png" for i, caption in enumerate(captions, 1)]
 
-    def render(self, captions: list[dict], root: Path, only: set[int] | None = None) -> None:
+    def composition(self, path: Path, caption: dict, text_height: int = 0) -> Composition:
+        # Only the effective platform overrides and appearance matter. Portrait shots also share a baseline.
+        mode = caption.get("appearance", "light")
+        layout = {"canvas": self.canvas, "size": (self.width, self.height), "style": self.style,
+                  "language": self.language, "colors": self.palette[mode], "noteSize": self.note_size,
+                  "fonts": [stamps.file_digest(font.resolve()) for font in (self.headline_font, self.note_font)],
+                  "textHeight": text_height}
+        shown = {key: caption.get(key) for key in ("shot", "appearance", "headline", "note")}
+        return Composition(path, self.work_dir, self.capture_path(caption), layout, shown)
+
+    def render(self, captions: list[dict], root: Path, only: set[int] | None = None, force: bool = False) -> None:
         """Writes the language's images (with `only`, those of its indexes alone, keeping the others), printing each
         one's path; exits when Google Play would refuse one, or (iOS) when a capture is missing, before writing
         anything."""
@@ -205,17 +248,21 @@ class Settings:
         self.out.mkdir(parents=True, exist_ok=True)
         # push.py uploads every PNG of an iOS folder: an earlier run's must not stand in for a shot that's gone.
         for stale in self.out.glob("*.png") if ios and only is None else ():
-            stale.unlink()
+            if stale.name not in names:
+                stale.unlink()
+        text_height = 0
         if self.portrait:
             # Every caption of the language, rendered or not, so a re-rendered screen lines up with the kept ones.
             measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
             text_height = max(self.portrait_text(measure, caption)[-1] for caption in captions)
         for i in chosen:
             caption, path = captions[i], self.out / names[i]
-            image = self.compose_portrait(caption, text_height) if self.portrait else self.compose(caption)
-            if self.canvas in ANDROID_CANVASES and (problem := play_problem(image)):
-                sys.exit(f"store-screenshots: {path.name} {problem} (store.canvases)")
-            image.save(path, optimize=True)
+            output = self.composition(path, caption, text_height)
+            if output.needs_render(force):
+                image = self.compose_portrait(caption, text_height) if self.portrait else self.compose(caption)
+                if self.canvas in ANDROID_CANVASES and (problem := play_problem(image)):
+                    sys.exit(f"store-screenshots: {path.name} {problem} (store.canvases)")
+                output.save(image)
             print(companion.rel(path, root))
 
     def px(self, value: float) -> int:
@@ -423,6 +470,7 @@ class Microsoft:
 
     def __init__(self, config: companion.Config, shots: list[str], captures: Path, out: Path,
                  captioned: tuple[Settings, list[dict]] | None = None):
+        self.work_dir = config.work_dir
         self.shots, self.captures, self.out, self.captioned = shots, captures, out, captioned
         palette = config.get("screenshots.store.palette", {})
         backdrop = config.get("store.microsoft.backdrop", {})
@@ -437,7 +485,7 @@ class Microsoft:
         digits = len(str(len(shots)))  # 01-… past nine, so the names sort in upload order
         return [f"{i:0{digits}}-{shot}.png" for i, shot in enumerate(shots, 1)]
 
-    def render(self, root: Path, only: set[int] | None = None) -> None:
+    def render(self, root: Path, only: set[int] | None = None, force: bool = False) -> None:
         """Checks every capture, then replaces the folder's images (with `only`, those of its indexes alone, keeping
         the others), printing each one's path; exits on a bad capture."""
         windows, names = {}, Microsoft.names(self.shots)
@@ -454,12 +502,19 @@ class Microsoft:
         self.out.mkdir(parents=True, exist_ok=True)
         # import.py uploads every PNG there: an earlier run's must not stand in for a shot that's gone.
         for stale in self.out.glob("*.png") if only is None else ():
-            stale.unlink()
+            if stale.name not in names:
+                stale.unlink()
         for i in chosen:
             shot, path = self.shots[i], self.out / names[i]
-            image = self.captioned[0].compose(self.captioned[1][i]) if self.captioned else \
-                self.compose(windows[shot], appearance(shot))
-            image.save(path, optimize=True)
+            mode = appearance(shot)
+            if self.captioned:
+                output = self.captioned[0].composition(path, self.captioned[1][i])
+            else:
+                layout = {"canvas": "microsoft", "mode": mode, "backdrop": self.backdrop[mode], "shadow": self.shadow}
+                output = Composition(path, self.work_dir, self.captures / f"{shot}.png", layout)
+            if output.needs_render(force):
+                image = self.captioned[0].compose(self.captioned[1][i]) if self.captioned else self.compose(windows[shot], mode)
+                output.save(image)
             print(f"{companion.rel(path, root)} ({windows[shot].width}×{windows[shot].height} window)")
 
     def compose(self, window: Image.Image, mode: str) -> Image.Image:
@@ -698,7 +753,7 @@ def microsoft(parser: argparse.ArgumentParser, args: argparse.Namespace, config:
         else:
             captures = captured.get(language) or config.require_path("windows.screenshots")
         layout = (Settings(config, "microsoft", captures, out / language, language), captions[language]) if captions else None
-        Microsoft(config, shots, captures, out / language, layout).render(config.root, only)
+        Microsoft(config, shots, captures, out / language, layout).render(config.root, only, args.force)
     return 0
 
 
@@ -731,7 +786,7 @@ def main(argv: list[str]) -> int:
                         help="re-render just these images (a capture's name, or a window's for both appearances), keeping"
                              " the folder's others; only their windows are captured")
     parser.add_argument("--force", action="store_true",
-                        help="mac: capture every language's windows, even those its last capture's stamps match")
+                        help="recompose each selected image and recapture any Mac windows, ignoring matching stamps")
     args = parser.parse_args(argv)
     config = companion.load()
     if args.canvas == "microsoft":
@@ -772,7 +827,7 @@ def main(argv: list[str]) -> int:
         else:
             captures = config.require_path("screenshots.out")
         settings[language].captures = captures
-        settings[language].render(captions[language], config.root, picked)
+        settings[language].render(captions[language], config.root, picked, args.force)
     return 0
 
 

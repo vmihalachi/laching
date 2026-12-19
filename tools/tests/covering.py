@@ -31,8 +31,9 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/tests/covering.py": ("test_covering",),
     "tools/tests/example.companion.json": ("test_companion", "test_scripts"),
     "tools/agents/shared.md": ("test_conform",),
-    "tools/avd.py": ("test_screens", "test_scripts"),  # check-layout-android.py
+    "tools/avd.py": ("test_screens", "test_scripts", "test_stamps"),  # Android SDK paths
     "tools/bump-apps.sh": ("test_pins",),
+    "tools/capture-mac.py": ("test_scripts",),  # screenshots.sh after its build
     "tools/character.py": ("test_character", "test_scripts"),
     "tools/check-layout-android.py": ("test_scripts",),
     "tools/check-layout-ios.py": ("test_scripts",),

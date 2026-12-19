@@ -18,7 +18,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`character.py`](#characterpy) | Compiles the app's skins to the JSON and Swift both cores draw from. |
 | [`synth.py`](#synthpy) | The sound engine. |
 | [`fonts.py`](#fontspy) | Builds the display faces from pinned variable fonts. |
-| [`screenshots.sh`](#screenshotssh) | Window captures in light and dark. |
+| [`screenshots.sh` and `capture-mac.py`](#screenshotssh) | Window captures in light and dark with per-shot repairs. |
 | [`store-screenshots.py`](#store-screenshotspy) | The App Store's, Google Play's and the Microsoft Store's images. |
 | [`check-layout.sh`](#check-layoutsh) | `screenshots.sh` in every language, naming the languages whose windows don't fit. |
 | [`check-layout-android.py`](#check-layout-androidpy-and-avdpy) | The Android app's screens in every language, on emulators. |
@@ -477,7 +477,9 @@ a shot not drawn or written; `--only` runs hidden, so the Mac stays usable, with
 wears that skin, owning in the sample store what unlocks it; `--themes dark` shoots one appearance; each window opens
 once and is shot as soon as it has drawn, in light and then in dark). A language whose last run into the same folder
 had no problems and whose inputs haven't changed since (the built app, its strings, `--only`, `--themes`, `--skin`,
-hidden or front) is skipped after the build, with a line saying so (`stamps.py`); `--force` renders it anyway.
+hidden or front) is skipped after the build, with a line saying so (`stamps.py`). `--force` renders it anyway.
+The script calls `capture-mac.py` with the build and those settings. For missing or edited files it asks the app
+for just the affected windows and, when possible, one appearance. It keeps matching PNGs even if the app draws more.
 
 ## `store-screenshots.py`
 
@@ -493,7 +495,10 @@ hidden or front) is skipped after the build, with a line saying so (`stamps.py`)
   `store.microsoft.captioned` laid out as the Mac's with its caption beside the window; refuses a capture larger than
   the canvas or one flat color, as before the window drew).
 
-`--force` captures every Mac language again, even the ones `screenshots.sh` would skip as unchanged.
+Each image depends on its capture, displayed caption, appearance, size, colors, fonts, compositor and Pillow version.
+Portrait images share a text height so a taller caption can also move the other screens in that language. Unchanged
+images stay on disk. Reasons go to stderr and paths stay on stdout in upload order. `--force` recomposes all selected
+images and captures every requested localized Mac window again. A whole iOS or Microsoft render removes obsolete PNGs.
 
 `screenshots.store.style` `zine` offsets the headline in the accent and frames the window in ink, `cjkFonts` sets a
 language in its own face, with Japanese and Chinese broken between characters, and a caption's `ios`, `windows` or
@@ -525,8 +530,8 @@ launch per distinct shot env in screenshot mode with Laching's intent extras (`L
 `--jobs` emulators at a time (`LAYOUT_JOBS`), `--font-scale 2.0` for the largest text, `--posture closed|half-open|open`
 to fold a foldable AVD and `--orientation portrait|landscape` to turn the screen (else the platform's `posture` and
 `orientation`). An AVD and language whose last check passed with the same APK and settings is skipped, and an AVD with
-nothing left to check doesn't boot; the APK holds every language's strings, so a changed string checks them all
-(`--force`, or `--cold`, checks every one).
+nothing left to check doesn't boot. The SDK's `aapt2` separates translated strings by language (`stamps.py`).
+`--force` or `--cold` checks every requested language.
 
 ## `check-layout-ios.py`, `sim.py` and `layoutcheck.py`
 
@@ -551,15 +556,20 @@ Mac captures), `check-layout-ios.py` and `check-layout-android.py` skip the shot
 stamp has three parts: the built app without its strings (every file of the `.app` but its `.lproj` folders and code
 signatures, an executable up to its signature, since ad-hoc signing rewrites it when a string changes), the language's
 strings (its `.lproj` folders and the ones it falls back to: its base language's, `Base`'s and the development
-region's) and the run's settings. An APK keeps every language's strings in `resources.arsc`, so its stamp is the whole
-APK, its signature left out. A run is skipped when the last run into the same folder with the same selection (`--only`,
-`--themes`) wrote shots that are all still there, unedited, with the same stamp; only a run without problems is
-recorded. The stamps live in `<mac.dir>/build/stamps/`, one file per output folder, never beside the shots.
+region's) and the run's settings. On Android the SDK's `aapt2 dump resources` separates localized string values
+in `resources.arsc` by language, including sibling regions and resource IDs. Default strings and other resources affect
+every language. Without a readable dump the whole unsigned APK counts. A changed build, settings or language
+rerenders the selection. With the same inputs only missing or edited shots need repair. The layout tools preserve
+matching files even when a device draws extra appearances. A failed retry leaves no successful run to skip.
+Stamps live in `<mac.dir>/build/stamps/`, one file per output folder, never beside the shots.
 
-An app's own capture script can use it too:
+An app's own capture script can use it too. `check` exits 0 to skip, 1 to render, 2 on error. Use `--begin` before
+a render to invalidate a previous success. With `--begin --pending` the explanation goes to stderr and stdout lists
+just the PNGs to repair, one per line. An empty list on exit 1 requests the entire selection. Record all its files
+after a successful repair.
 
 ```sh
-python3 laching/tools/stamps.py check OUT APP LANGUAGE [--select KEY] [--setting NAME=VALUE]... [--force]   # 0: skip
+python3 laching/tools/stamps.py check OUT APP LANGUAGE [--select KEY] [--setting NAME=VALUE]... [--force] [--begin] [--pending]
 python3 laching/tools/stamps.py record OUT APP LANGUAGE [--select KEY] [--setting NAME=VALUE]... SHOT...   # after a clean run
 ```
 

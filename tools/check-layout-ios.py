@@ -137,6 +137,7 @@ def main() -> int:
     runtime_of: dict[str, dict] = {}
     results: dict[tuple[str, str], list[str]] = {}
     stamp_of: dict[tuple[str, str], dict[str, str]] = {}
+    renders: dict[tuple[str, str], stamps.Render] = {}
     children = {name: value for name, value in os.environ.items() if name.startswith("SIMCTL_CHILD_")}
     for device in devices:
         short, runtime_of[short] = pick_type(device, runtimes)
@@ -144,13 +145,14 @@ def main() -> int:
             settings = {"device": device, "type": short, "runtime": runtime_of[short]["identifier"],
                         "textSize": args.text_size or "", **children}
             stamp_of[(device, language)] = stamps.stamp(app, language, settings)
-            fresh, why = stamps.check(out_root / f"ios-{device}" / language, config.work_dir, stamp_of[(device, language)],
-                                      f"only={args.only}", language, args.force)
-            if fresh:
-                results[(device, language)] = []
-                log(f"  ios-{device} {stamps.skip_line(language, why)}")
+            task = (device, language)
+            render = stamps.begin(out_root / f"ios-{device}" / language, config.work_dir, stamp_of[task],
+                                  f"only={args.only}", language, args.force)
+            log(f"  ios-{device} {render.describe(language)}")
+            if render.fresh:
+                results[task] = []
                 continue
-            log(f"  ios-{device} {stamps.render_line(language, why)}")
+            renders[task] = render
             tasks.setdefault(short, []).append((device, language))
     if not tasks:
         return report(results, "ios", devices, languages, out_root, started)
@@ -169,7 +171,10 @@ def main() -> int:
         began = time.monotonic()
         out = out_root / f"ios-{device}" / language
         try:
-            problems = run_language(simulator, bundle, device, language, args.only, env_name, out)
+            render = renders[task]
+            with render.destination(out) as target:
+                only = ",".join(render.windows) or args.only
+                problems = run_language(simulator, bundle, device, language, only, env_name, target)
             if not problems:  # a check that failed is never skipped
                 stamps.record(out, config.work_dir, stamp_of[task], [str(png) for png in out.glob("*.png")],
                               f"only={args.only}")

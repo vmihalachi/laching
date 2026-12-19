@@ -14,6 +14,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import stamps  # noqa: E402
@@ -154,6 +155,40 @@ class StampTests(BundleTestCase):
         with self.assertRaises(FileNotFoundError):
             stamps.stamp(self.root / "Missing.app", "en")
 
+    def test_android_strings_are_scoped_by_resource_and_language(self):
+        apk = self.root / "app.apk"
+        dump = ('Binary APK\nPackage name=test id=7f\n  type string id=01 entryCount=2\n'
+                '    resource 0x7f010001 string/hello\n      () "Hello"\n      (de) "Hallo"\n      (pt-rBR) "Oi"\n'
+                '    resource 0x7f010002 string/title\n      (de) "Titel"\n      (zh-rCN) "中文"\n      (iw) "תפריט"\n')
+
+        def build(values, dex="code"):
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("classes.dex", dex)
+                archive.writestr("resources.arsc", values)
+            result = subprocess.CompletedProcess([], 0, stdout=values, stderr="")
+            with mock.patch.object(stamps, "_aapt2", return_value="aapt2"), \
+                    mock.patch.object(stamps.subprocess, "run", return_value=result) as tool:
+                found = {lang: stamps.stamp(apk, lang) for lang in ("de", "en", "pt-BR", "zh-Hans", "he")}
+                self.assertEqual(tool.call_count, 1, "dump once per build")
+                return found
+
+        first = build(dump)
+        for old, language in (("Hallo", "de"), ("Oi", "pt-BR"), ("中文", "zh-Hans"), ("תפריט", "he")):
+            changed = build(dump.replace(old, "edited"))
+            self.assertEqual([lang for lang in first if changed[lang] != first[lang]], [language])
+            self.assertEqual(changed[language]["app"], first[language]["app"])
+        for changed in (build(dump.replace("Hello", "Hi")), build(dump.replace("0x7f010001", "0x7f010003")),
+                        build(dump, "code 2"), build("unknown dump format")):
+            self.assertTrue(all(changed[lang]["app"] != first[lang]["app"] for lang in first))
+
+    def test_unavailable_android_tools_fall_back_to_the_whole_resource_table(self):
+        with mock.patch.object(stamps, "_aapt2", return_value=None):
+            self.assertIsNone(stamps._apk_resources(self.root / "test.apk", 1, 2, 3))
+        with mock.patch.object(stamps, "_aapt2", return_value="missing"), \
+                mock.patch.object(stamps.subprocess, "run", side_effect=OSError):
+            self.assertIsNone(stamps._apk_resources(self.root / "test.apk", 1, 2, 4))
+        self.assertIsNone(stamps._resources("Binary APK\nPackage name=test\n  unrecognized\n"))
+
     def test_an_apk_without_its_signature(self):
         apk = self.root / "app.apk"
 
@@ -205,6 +240,16 @@ class CheckTests(BundleTestCase):
         (self.out / "home.png").unlink()
         self.assertEqual(self.check(settings={"skin": "a"}), (False, "home.png is missing"))
 
+    def test_a_failed_retry_invalidates_only_overlapping_selections(self):
+        self.shoot("home.png", "next.png")
+        self.record("home.png", "next.png")
+        self.record("home.png", select="home")
+        self.record("next.png", select="next")
+        stamps.begin(self.out, self.work, stamps.stamp(self.app, "de"), "home", "de", True)
+        self.assertFalse(self.check()[0])
+        self.assertFalse(self.check(select="home")[0])
+        self.assertTrue(self.check(select="next")[0])
+
     def test_each_selection_and_language_on_its_own(self):
         self.shoot("home.png", "settings.png")
         self.record("home.png", select="only=home")
@@ -252,6 +297,25 @@ class CommandTests(BundleTestCase):
         result = self.run_tool("check", str(self.out), str(self.root / "Missing.app"), "de")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no built app at", result.stderr)
+
+    def test_the_pending_list_contains_only_missing_or_edited_files(self):
+        common = [str(self.out), str(self.app), "de"]
+        self.shoot("first-light.png", "next-dark.png")
+        self.run_tool("record", *common, "first-light.png", "next-dark.png").check_returncode()
+        self.assertEqual(self.run_tool("check", *common, "--pending").returncode, 2)
+        (self.out / "next-dark.png").unlink()
+        pending = self.run_tool("check", *common, "--begin", "--pending")
+        self.assertEqual((pending.returncode, pending.stdout), (1, "next-dark.png\n"))
+        self.assertIn("skipped 1 unchanged shot(s)", pending.stderr)
+        self.assertEqual(self.run_tool("check", *common, "--begin", "--pending").stdout, "", "failure retries all")
+
+    def test_a_failed_forced_retry_cannot_skip_next_time(self):
+        common = [str(self.out), str(self.app), "de"]
+        self.shoot("home.png")
+        self.assertEqual(self.run_tool("record", *common, "home.png").returncode, 0)
+        self.assertEqual(self.run_tool("check", *common, "--begin").returncode, 0)
+        self.assertEqual(self.run_tool("check", *common, "--begin", "--force").returncode, 1)
+        self.assertIn("no earlier render", self.run_tool("check", *common).stdout)
 
     def test_main_in_process(self):
         out = io.StringIO()
