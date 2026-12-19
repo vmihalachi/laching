@@ -91,6 +91,20 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     private bool followsSystemZone;
     private DateTimeOffset lastZoneCheck;
 
+    /// <summary>Build a model with the services for this launch, including the hub's own idle and busy providers.</summary>
+    protected CompanionAppModel(
+        TSettings settings,
+        PhraseBank bank,
+        WindowRoles<TWindow> roles,
+        CompanionAppConfiguration configuration,
+        ICompanionHost<TWindow> host,
+        CompanionModelSources sources)
+        : this(
+            settings, bank, roles, configuration, host, sources.Clock, sources.Signals.Idle, sources.Signals.Busy, sources.TimeZone,
+            sources.Speaker, sources.Chime, sources.Notifier, sources.Signals, sources.Purchases, sources.Voices, sources.Seed)
+    {
+    }
+
     /// <param name="timeZone">
     /// The user's time zone: the day the scheduler counts, the hour the lines are picked for and the times the status
     /// shows. Once launched, the model follows the system's changes to it (<see cref="TimeZoneChanged"/>): a change the
