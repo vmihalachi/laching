@@ -102,6 +102,11 @@ class StoreTestCase(FixtureAppTestCase):
         for file in push.ART.values():
             (self.store.art / file).write_bytes(PNG)
 
+    def add_release_notes(self, text="Fixed the window.\nUpdated settings."):
+        with (self.store.listing.dir / "en.md").open("a", encoding="utf8") as file:
+            file.write(f"\n### What's new `ms.whatsnew`\n\n```text\n{text}\n```\n")
+        return text
+
 
 class PlanTests(StoreTestCase):
     def plan(self, parts, sub=None, langs=("en",), version="1.0.7.0", notes=None):
@@ -113,6 +118,37 @@ class PlanTests(StoreTestCase):
         self.assertEqual(self.store.app_id, "9NFIXTURE001")
         self.assertEqual(self.store.publisher, "Fixture Studio")
         self.assertEqual(self.store.count, 2, "one screenshot per store.microsoft.shots")
+
+    def test_notes_only_preserves_every_other_field_and_is_idempotent(self):
+        source = published("EN")
+        source["listings"].update(published("IT")["listings"])
+        source["listings"]["IT"]["baseListing"]["releaseNotes"] = "Già pubblicato"
+        notes = self.add_release_notes()
+        plan, result = self.plan({"release-notes"}, source, langs=("en", "it"))
+        self.assertFalse(plan.problems or plan.files)
+        self.assertNotIn("releaseNotes", source["listings"]["EN"]["baseListing"])
+        source["listings"]["EN"]["baseListing"]["releaseNotes"] = notes
+        self.assertEqual(result, source)
+        log = []
+        again = push.Plan(self.store, result, {"release-notes"}, ["en", "it"], log=log.append)
+        self.assertEqual(again.build(), result)
+        self.assertEqual(log, [])
+        self.assertFalse(again.problems)
+
+    def test_notes_only_wont_add_a_language_but_full_text_can(self):
+        notes = self.add_release_notes()
+        plan, result = self.plan({"release-notes"}, published("it"))
+        self.assertIn("en: release notes need an existing listing", plan.problems)
+        self.assertEqual(result, published("it"))
+        _, result = self.plan({"text"}, published("EN"), notes="For the reviewer")
+        self.assertEqual(result["listings"]["EN"]["baseListing"]["releaseNotes"], notes)
+        self.assertEqual(result["notesForCertification"], "For the reviewer")
+
+    def test_text_without_release_notes_keeps_the_saved_copy(self):
+        source = published()
+        source["listings"]["en"]["baseListing"]["releaseNotes"] = "Previously published"
+        _, result = self.plan({"text"}, source)
+        self.assertEqual(result["listings"]["en"]["baseListing"]["releaseNotes"], "Previously published")
 
     def test_package_replaces_every_old_package(self):
         plan, sub = self.plan({"package"})
@@ -266,6 +302,53 @@ class ClientTests(unittest.TestCase):
 
 
 class PrepareTests(StoreTestCase):
+    def test_notes_only_previews_changed_languages_and_reads_back_the_new_draft(self):
+        notes = self.add_release_notes()
+        api = mock.Mock()
+        api.app.return_value = {"lastPublishedApplicationSubmission": {"id": "1"}}
+        api.submission.return_value = published("EN")
+        args = argparse.Namespace(bundle=None, only="release-notes", notes=None, replace_pending=False, apply=False,
+                                  langs=["en", "it"])
+        with mock.patch("builtins.print") as output:
+            push.cmd_prepare(api, self.store, args)
+            output.assert_any_call("EN: update releaseNotes")
+            self.assertNotIn("it: update releaseNotes", str(output.call_args_list))
+        api.request.assert_not_called()
+        args.apply = True
+        api.request.side_effect = [dict(published("EN"), id="2"), {}]
+        saved = dict(published("En"), id="2")
+        saved["listings"]["En"]["baseListing"]["releaseNotes"] = notes
+        api.submission.side_effect = [published("EN"), saved]
+        with mock.patch("builtins.print"):
+            push.cmd_prepare(api, self.store, args)
+        self.assertEqual([call.args[0] for call in api.request.call_args_list], ["POST", "PUT"])
+        api.submission.assert_called_with("2")
+        api.upload.assert_not_called()
+        api.reset_mock()
+        api.submission.side_effect = [saved]
+        with mock.patch("builtins.print"):
+            push.cmd_prepare(api, self.store, args)
+        api.request.assert_not_called()
+
+    def test_notes_verification_rejects_mismatches_and_wrong_submissions(self):
+        self.add_release_notes()
+        api = mock.Mock()
+        api.submission.return_value = published("EN")
+        with self.assertRaisesRegex(SystemExit, "do not match for en"):
+            push.verify_notes(api, self.store, "1", self.store.langs)
+        with self.assertRaisesRegex(SystemExit, "different submission"):
+            push.verify_notes(api, self.store, "2", ["en"])
+        api.request.assert_not_called()
+
+    def test_notes_only_refuses_certification_notes_package_or_replacement(self):
+        api = mock.Mock()
+        for option in (dict(notes="private.txt"), dict(bundle="app.msixbundle"), dict(replace_pending=True),
+                       dict(only="release-notes,text")):
+            args = dict(only="release-notes", notes=None, bundle=None, replace_pending=False)
+            with self.assertRaisesRegex(SystemExit, "alone"):
+                push.cmd_prepare(api, self.store, argparse.Namespace(**{**args, **option}))
+        api.app.assert_not_called()
+
     def run_prepare(self, apply, pending=None, replace=False):
         app_path = f"/applications/{self.store.app_id}"
         created = dict(published(), id="2", status="PendingCommit", fileUploadUrl="https://blob/x?sig=s")

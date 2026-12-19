@@ -42,6 +42,7 @@ MICROSOFT_LIMITS = {
     "ms.name": 256,
     "ms.short": 1000,
     "ms.description": 10000,
+    "ms.whatsnew": 1500,
     "ms.features": 200,
     "ms.search": 30,
     "ms.captions": 200,
@@ -57,10 +58,11 @@ GOOGLE_LIMITS = {
 GOOGLE_IAP_NAME_LIMIT = 55
 GOOGLE_IAP_DESCRIPTION_LIMIT = 200
 # Fields a file may leave out: What's New only exists from the second version on.
-OPTIONAL = {"apple.whatsnew", "ios.whatsnew"}
+OPTIONAL = {"apple.whatsnew", "ios.whatsnew", "ms.whatsnew"}
 # list fields: one entry per line, at most this many lines
 MAX_LINES = {"ms.features": 20, "ms.search": 7, "ms.captions": 10}
-MULTI_LINE = {"apple.description", "apple.whatsnew", "ios.description", "ios.whatsnew", "ms.description", "google.full"}
+MULTI_LINE = {"apple.description", "apple.whatsnew", "ios.description", "ios.whatsnew", "ms.description",
+              "ms.whatsnew", "google.full"}
 # Keyword fields: comma-separated, counted in bytes, never repeating a word of the name or subtitle.
 KEYWORDS = {"apple.keywords", "ios.keywords"}
 
@@ -117,6 +119,7 @@ class Listing:
         self.preview_type = apple.get("previewType", "DESKTOP")
         review = apple.get("review", {})
         self.review_notes = self.dir / review.get("notes", "app-review.md")
+        self.review_templates = {platform: self.dir / file for platform, file in review.get("templates", {}).items()}
         self.review_shots = config.root / review["shots"] if review.get("shots") else None
         self.review_size = tuple(review.get("size", (1440, 900)))
         self.review_background = review.get("background", "FFFFFF")

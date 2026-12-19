@@ -14,7 +14,8 @@ translated description look odd.
 
 Each part's CSV keeps only the rows we fill and its own languages' columns (Partner Center leaves rows and languages
 that aren't in the file alone), with the Field and ID values of Partner Center's own export. Text rows are written for
-every slot, so a feature or caption we dropped is cleared. Image rows can't clear: remove a stale image by hand.
+every slot, so a feature or caption we dropped is cleared. The optional ms.whatsnew field is the exception: a part
+without notes omits ReleaseNotes to keep that version's existing text. Remove a stale image by hand.
 """
 
 import argparse
@@ -88,13 +89,20 @@ def main():
     column = {lang: lang.lower() for lang in listing.langs}
     langs = sorted(args.langs, key=lambda lang: lang != listing.source)  # the source language in part1
 
-    shots, captions, problems = {}, {}, []
+    shots, captions, notes, problems = {}, {}, {}, []
+    if len({lang.lower() for lang in langs}) != len(langs) or not set(langs) <= set(listing.langs):
+        parser.error(f"choose distinct languages from {' '.join(listing.langs)}")
     for lang in langs:
+        fields = listing.fields(lang)
+        if "ms.whatsnew" in fields:
+            notes[lang] = fields["ms.whatsnew"]
+            if not notes[lang].strip() or len(notes[lang]) > listing.limits["ms.whatsnew"]:
+                problems.append(f"{lang}: invalid ms.whatsnew, check the listing before importing")
         shots[lang] = sorted((screenshots_dir / lang).glob("*.png"))
         if len(shots[lang]) != count:
             problems.append(f"{lang}: {len(shots[lang])} screenshots in {screenshots_dir / lang}, want {count}")
             continue
-        captions[lang] = lines(listing.fields(lang), "ms.captions")
+        captions[lang] = lines(fields, "ms.captions")
         if len(captions[lang]) != count:
             problems.append(f"{lang}: {len(captions[lang])} captions, want {count}")
     if problems:
@@ -103,7 +111,11 @@ def main():
 
     sizes = {lang: sum(shot.stat().st_size for shot in shots[lang]) for lang in langs}
     art_size = sum((art_dir / file).stat().st_size for file in ART.values())
-    parts = split(langs, sizes, art_size, args.max_mb * 1e6, args.max_langs)
+    # An empty cell clears a translation. Separate languages with notes from those without, source first.
+    parts = []
+    for with_notes in (listing.source in notes, listing.source not in notes):
+        group = [lang for lang in langs if (lang in notes) == with_notes]
+        parts.extend(split(group, sizes, art_size, args.max_mb * 1e6, args.max_langs))
     for lang in langs:
         if art_size + sizes[lang] > args.max_mb * 1e6:
             print(f"{lang}: {(art_size + sizes[lang]) / 1e6:.1f} MB with the art, over --max-mb {args.max_mb:g}",
@@ -126,12 +138,13 @@ def main():
                 shutil.copy2(shot, part / lang / shot.name)
             col = {
                 "Description": fields["ms.description"],
-                "ReleaseNotes": "",
                 "Title": fields["ms.name"],
                 "ShortDescription": fields["ms.short"],
                 "DevStudio": microsoft.get("publisher", ""),
                 "CopyrightTrademarkInformation": fields["ms.copyright"],
             }
+            if lang in notes:
+                col["ReleaseNotes"] = notes[lang]
             for i in range(30):
                 col[f"DesktopScreenshot{i + 1}"] = f"{base}/{lang}/{shots[lang][i].name}" if i < count else ""
                 col[f"DesktopScreenshotCaption{i + 1}"] = captions[lang][i] if i < count else ""
@@ -149,6 +162,8 @@ def main():
             writer = csv.writer(f, lineterminator="\r\n")
             writer.writerow(["Field", "ID", "Type (Type)", "default", *codes])
             for field, id_, kind in ROWS:
+                if field == "ReleaseNotes" and part_langs[0] not in notes:
+                    continue
                 writer.writerow([field, id_, kind, "", *[columns[c][field] for c in codes]])
         size = art_size + sum(sizes[lang] for lang in part_langs)
         print(f"{part}  ({size / 1e6:.1f} MB: {' '.join(part_langs)})")

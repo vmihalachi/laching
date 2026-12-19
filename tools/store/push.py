@@ -4,6 +4,7 @@
 Usage (from the app's root):
   python3 laching/tools/store/push.py --version 1.0 --status        # read only: what App Store Connect has, what's missing
   python3 laching/tools/store/push.py --version 1.0 [--create] [--build 4] [--only text,iap,screenshots] [lang ...]
+  python3 laching/tools/store/push.py --archive <.xcarchive> --only text,review  # ios-text,review for iOS
   ... --apply        to write; without it nothing changes and the script prints what it would do.
   ... --build 4 --wait-build [minutes]   right after an upload: waits for App Store Connect to process the build
 A push's lines are led by the minutes and seconds since it started, and print as they happen when sent to a file.
@@ -20,8 +21,8 @@ What it syncs, per language (companion.json's `store.apple` names the app, its l
                starts a new version when the last one was reviewed, which then needs App Review (submit it with the
                app), and is refused while one is with App Review
   screenshots  `store.apple.screenshots`/<lang>/*.png, in order; a set whose files all match is left alone
-  review       the App Review notes, from the block under "App Review Information → Notes" in `store.apple.review.notes`
-               (the contact details are left to App Store Connect; without the file, the notes are left alone)
+  review       platform instructions from store.apple.review.templates and --archive, or the legacy block under
+               "App Review Information → Notes" in store.apple.review.notes. Contact details stay in App Store Connect.
   previews     `store.apple.previews`/preview-<lang>.mp4 (opt-in: --only ...,previews)
 With `store.apple.ios` (a universal app), the iPhone and iPad version page too (on by default then):
   ios-text         the iOS version's page from the listing's `ios.*` fields (App Information is shared with the Mac)
@@ -67,6 +68,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import apple_review  # noqa: E402
 from listing import Listing, load  # noqa: E402
 
 API = "https://api.appstoreconnect.apple.com"
@@ -202,7 +204,9 @@ def make_token(key_id, issuer, key_path, now=None):
 
 
 class ApiError(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 # A network failure (timeout, reset, DNS, an answer cut short) rather than an answer from the server: every OSError,
@@ -214,6 +218,8 @@ TIMEOUT = 120
 
 
 class Client:
+    retry_writes = True
+
     def __init__(self):
         key_id, issuer = os.environ.get("ASC_KEY_ID"), os.environ.get("ASC_ISSUER_ID")
         if not key_id or not issuer:
@@ -232,6 +238,7 @@ class Client:
             self.token, self.minted = make_token(*self.key), time.time()
         url = path if path.startswith("http") else API + path
         data = json.dumps(body).encode() if body is not None else None
+        retry = method == "GET" or self.retry_writes
         for attempt in range(5):
             req = urllib.request.Request(url, data=data, method=method, headers={
                 "Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
@@ -240,7 +247,7 @@ class Client:
                     raw = response.read()
                     return json.loads(raw) if raw else None
             except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503) and attempt < 4:
+                if retry and e.code in (429, 500, 502, 503) and attempt < 4:
                     time.sleep(2 ** attempt)
                     continue
                 detail = e.read().decode(errors="replace")
@@ -248,10 +255,10 @@ class Client:
                     detail = "; ".join(x.get("detail") or x.get("title", "") for x in json.loads(detail)["errors"])
                 except (ValueError, KeyError, TypeError):
                     pass
-                raise ApiError(f"{method} {url.removeprefix(API)}: {e.code} {detail}") from None
+                raise ApiError(f"{method} {url.removeprefix(API)}: {e.code} {detail}", e.code) from None
             except NETWORK_ERRORS as e:
                 # A POST that timed out may have gone through, so only the requests that are safe to repeat are.
-                if method != "POST" and attempt < 4:
+                if retry and method != "POST" and attempt < 4:
                     time.sleep(2 ** attempt)
                     continue
                 raise ApiError(f"{method} {url.removeprefix(API)}: {e}") from None
@@ -343,6 +350,15 @@ class Sync:
         self.problems = []
         self.mac = mac_page(listing)
         self.ios = ios_page(listing) if listing.ios is not None else None
+        self.artifact = self.review_text = self.selected_build = None
+
+    def select_archive(self, artifact, notes):
+        """Resolve the platform, marketing version and build before any changes to either version."""
+        self.log(f"App Review: {artifact.label}")
+        self.artifact, self.review_text = artifact, notes
+        self.selected_build = self.processed_build(artifact.build, artifact.platform, artifact.version)
+        if self.selected_build is None:
+            sys.exit("\n".join(self.problems))
 
     def step(self, what, action):
         """Logs one change and runs it with --apply; an API error is recorded and the run goes on."""
@@ -358,8 +374,16 @@ class Sync:
 
     def version(self, version_string, create, build, page=None):
         page = page or self.mac
+        if self.artifact and (page.platform, version_string, build) != self.artifact[:3]:
+            sys.exit("The selected platform, version or build differs from the archive.")
         found = self.api.get_all(f"/v1/apps/{self.listing.app_id}/appStoreVersions?filter[platform]={page.platform}"
                                  f"&filter[versionString]={version_string}")
+        if self.artifact and found:
+            attrs = found[0]["attributes"]
+            if len(found) != 1 or (attrs.get("platform"), attrs.get("versionString")) != self.artifact[:2]:
+                sys.exit("No unique matching App Store version for the selected archive.")
+            if self.apply and (attrs.get("appVersionState") or attrs.get("appStoreState")) not in EDITABLE:
+                sys.exit("The selected App Store version is no longer editable.")
         if found:
             version = found[0]
             state = version["attributes"].get("appVersionState") or version["attributes"].get("appStoreState")
@@ -397,13 +421,15 @@ class Sync:
         others = self.api.get_all(f"/v1/apps/{self.listing.app_id}/appStoreVersions?filter[platform]={page.platform}")
         return not [v for v in others if v["id"] != version["id"]]
 
-    def processed_build(self, number, platform):
+    def processed_build(self, number, platform, marketing_version=None):
         """The platform's build of that number once App Store Connect has processed it (VALID); None, with the problem
         recorded, when it isn't there or isn't VALID. With --wait-build it looks again every BUILD_POLL seconds until
         the build is VALID, ends FAILED or INVALID, or the minutes are up; a look that fails during the wait (the
         network, a busy server) is logged and the next one tried."""
         path = (f"/v1/builds?filter[app]={self.listing.app_id}&filter[version]={number}"
                 f"&filter[preReleaseVersion.platform]={platform}")
+        if marketing_version:
+            path += f"&filter[preReleaseVersion.version]={marketing_version}"
         deadline = None if self.wait_build is None else self.clock() + self.wait_build * 60
         problem = None  # what the last look that got an answer found
         while True:
@@ -414,6 +440,9 @@ class Sync:
                     raise
                 self.log(f"    ! {e}")
             else:
+                if len(builds) > 1 or (marketing_version and builds and builds[0]["attributes"].get("version") != number):
+                    self.problems.append(f"Cannot identify a unique {platform} build {number}.")
+                    return None
                 state = builds[0]["attributes"].get("processingState") if builds else None
                 if state == "VALID":
                     if problem:
@@ -435,7 +464,7 @@ class Sync:
             self.sleep(min(BUILD_POLL, left))
 
     def attach_build(self, version, number, platform):
-        build = self.processed_build(number, platform)
+        build = self.selected_build or self.processed_build(number, platform)
         if build is None:
             return
         if version["id"]:
@@ -446,6 +475,13 @@ class Sync:
         self.step(f"attach build {number}", lambda: self.api.request(
             "PATCH", f"/v1/appStoreVersions/{version['id']}/relationships/build",
             {"data": {"type": "builds", "id": build["id"]}}))
+        if self.apply and self.artifact:
+            self.check_attachment(version)
+
+    def check_attachment(self, version):
+        current = self.api.request("GET", f"/v1/appStoreVersions/{version['id']}/build").get("data")
+        if not current or current["id"] != self.selected_build["id"]:
+            sys.exit(f"{self.artifact.label}: the attached build changed. Check the draft before retrying.")
 
     def app_info(self):
         infos = self.api.get_all(f"/v1/apps/{self.listing.app_id}/appInfos")
@@ -659,20 +695,46 @@ class Sync:
 
     def review(self, version, page=None):
         self.log(("" if page is None or page == self.mac else f"{page.name} ") + "App Review")
-        if not self.listing.review_notes.exists():
+        if self.artifact:
+            attrs = version["attributes"]
+            if (page or self.mac).platform != self.artifact.platform or (version["id"] and
+                    (attrs.get("platform"), attrs.get("versionString")) != self.artifact[:2]):
+                sys.exit("The draft differs from the archive. No review notes sent.")
+            if self.apply:
+                self.check_attachment(version)
+            notes = self.review_text
+        elif self.listing.review_templates:
+            sys.exit("Select an archive for this platform's review instructions.")
+        elif not self.listing.review_notes.exists():
             self.log(f"  no {self.listing.review_notes.name} in {self.listing.dir.name}/: the notes are left alone")
             return
-        notes = review_notes(self.listing)
+        else:
+            notes = review_notes(self.listing)
         if not version["id"]:
             self.log("  set the notes (once the version exists)")
             return
-        detail = self.api.request("GET", f"/v1/appStoreVersions/{version['id']}/appStoreReviewDetail").get("data")
-        if detail is None:
-            self.step(f"  create the review details with the notes ({len(notes)} characters)", lambda: self.api.create(
-                "appStoreReviewDetails", {"notes": notes}, {"appStoreVersion": ("appStoreVersions", version["id"])}))
-        elif (detail["attributes"].get("notes") or "").strip() != notes:
-            self.step(f"  update the notes ({len(notes)} characters)",
-                      lambda: self.api.update("appStoreReviewDetails", detail["id"], {"notes": notes}))
+        path = f"/v1/appStoreVersions/{version['id']}/appStoreReviewDetail"
+        try:
+            detail = self.api.request("GET", path).get("data")
+            if detail and detail["attributes"].get("notes") == notes:
+                self.log("  review notes unchanged")
+                return
+            self.log(f"  {'update' if detail else 'create'} the review notes ({len(notes)} characters)")
+            if not self.apply:
+                return
+            if detail:
+                self.api.update("appStoreReviewDetails", detail["id"], {"notes": notes})
+            else:
+                self.api.create("appStoreReviewDetails", {"notes": notes},
+                                {"appStoreVersion": ("appStoreVersions", version["id"])})
+            saved = self.api.request("GET", path).get("data")
+            if not saved or saved["attributes"].get("notes") != notes:
+                self.problems.append("Saved App Review notes differ from the selected instructions.")
+            else:
+                self.log("  saved review notes verified")
+        except ApiError:
+            # A validation error can echo private notes or contact data.
+            self.problems.append("App Review details could not be verified. Check the draft before retrying.")
 
     def screenshots(self, localizations, page=None):
         for locale, (lang, localization) in localizations.items():
@@ -952,7 +1014,8 @@ def minutes(text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--version", required=True, help="the version string, for example 1.0.2")
+    parser.add_argument("--version", help="the version string, for example 1.0.2")
+    parser.add_argument("--archive", type=Path, help="supply the platform, version and build from a .xcarchive")
     parser.add_argument("--create", action="store_true", help="create the version if it doesn't exist")
     parser.add_argument("--build", help="attach this build number (CFBundleVersion) to the version")
     parser.add_argument("--wait-build", nargs="?", type=minutes, const=WAIT_BUILD_MINUTES, metavar="MINUTES",
@@ -975,6 +1038,25 @@ def main():
         parser.error(f"--only takes {', '.join(PARTS)}; languages are {' '.join(listing.langs)}")
     if listing.ios is None and any(p.startswith("ios-") for p in parts):
         parser.error("the ios- parts need store.apple.ios in companion.json")
+    artifact = notes = None
+    if args.archive:
+        if args.status or "review" not in parts or not listing.review_templates:
+            parser.error("--archive requires review with store.apple.review.templates")
+        try:
+            artifact = apple_review.archive(args.archive, listing.config.get("bundleId"))
+            notes = apple_review.instructions(listing, artifact)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if (args.version and args.version != artifact.version) or (args.build and args.build != artifact.build):
+            parser.error("--version or --build does not match the archive")
+        if (artifact.platform == "IOS" and (listing.ios is None or parts & {"text", "screenshots", "previews"})) or (
+                artifact.platform != "IOS" and any(p.startswith("ios-") for p in parts)):
+            parser.error("select only the archive's platform with --only")
+        args.version, args.build = artifact.version, artifact.build
+    elif not args.status and "review" in parts and listing.review_templates:
+        parser.error("platform-specific review instructions require --archive")
+    if not args.version:
+        parser.error("supply --version or --archive")
     if args.wait_build is not None and not args.build:
         parser.error("--wait-build waits for the build --build names")
     if not listing.app_id:
@@ -995,6 +1077,9 @@ def main():
     mac_parts, ios_parts = parts & {"text", "screenshots", "previews"}, parts & {"ios-text", "ios-screenshots", "ios-header", "ios-search"}
     mac = bool(mac_parts) or ("review" in parts and not ios_parts)
     ios = sync.ios is not None and (bool(ios_parts) or ("review" in parts and not mac_parts))
+    if artifact:
+        mac, ios = artifact.platform == "MAC_OS", artifact.platform == "IOS"
+        sync.select_archive(artifact, notes)
     if mac:
         version = sync.version(args.version, args.create, args.build)
         if version is None:

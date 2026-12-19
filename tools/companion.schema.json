@@ -399,6 +399,14 @@
               "additionalProperties": false,
               "properties": {
                 "notes": { "type": "string", "description": "The file with \"## App Review Information → Notes\"; app-review.md by default." },
+                "templates": {
+                  "description": "Platform-specific App Review templates in store.dir, each requiring an archive.",
+                  "type": "object", "minProperties": 1, "additionalProperties": false,
+                  "properties": {
+                    "MAC_OS": { "type": "string", "minLength": 1 },
+                    "IOS": { "type": "string", "minLength": 1 }
+                  }
+                },
                 "shots": { "type": "string", "description": "The app's window captures, relative to the root (screenshots/macos)." },
                 "size": { "type": "array", "items": { "type": "integer" }, "description": "The review screenshot's canvas, [width, height]." },
                 "background": { "type": "string", "pattern": "^[0-9A-Fa-f]{6}$", "description": "Around the capture: RRGGBB." }

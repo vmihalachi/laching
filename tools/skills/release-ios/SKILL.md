@@ -7,7 +7,7 @@ description: Upload, publish or submit a companion iPhone or iPad build, includi
 
 For a universal app (`store.apple.ios` in `companion.json`): the same App Store Connect record as the Mac app (one
 bundle ID, one purchase), with its own version page, version number and build numbers. Releasing the Mac app is the
-`release-mac` skill; the two never share a version number, so never push one platform's parts with the other's version.
+`release-mac` skill. Check each platform independently even when their marketing versions match.
 
 Names come from `companion.json` (`mac.dir`, `mac.project`, `mac.iosScheme`, `mac.projectSpec`, `store.dir`,
 `store.apple`); the team ID, the in-app purchase ids, the iOS target's place in the spec, the app's own checks and where
@@ -111,7 +111,10 @@ only where the app's rules allow.
    - **Search results**: `store.apple.ios.searchResults`, `<store.dir>/apple/search-results.png` by default, 3:2 from
      1920×1280 to 3840×2560 (3840×2560 is best), or 5244×2950. It shows in App Store search results in place of the
      screenshots (the app's name and icon sit beside it); without it, search shows the screenshots.
-4. **Push** right after the upload, without waiting for the email:
+4. **Push** right after the upload, without waiting for the email. When `store.apple.review.templates` is set,
+   replace `--version <iOS version> --create --build <n>` below with `--archive <iOS.xcarchive> --create`. Check the
+   iPhone and iPad instructions in `store.apple.review.templates.IOS`, the selected build in the preview and the
+   saved notes after applying.
    `python3 <store.dir>/apple/push.py --version <iOS version> --create --build <n> --wait-build --only ios-text,ios-screenshots,ios-header,ios-search,review`
    waits until App Store Connect has processed the build (it asks every 30 seconds, for up to 30 minutes;
    `--wait-build=45` for longer), so run it in the background, and prints the plan (drop `ios-screenshots`,
@@ -137,6 +140,11 @@ only where the app's rules allow.
    commit; while it refuses or waits, tell the owner not to. The release follows `store.apple.releaseType`:
    `AFTER_APPROVAL` goes live on its own once Apple approves; `MANUAL` (or unset) waits for the owner's **Release**.
    Change it in `companion.json`, never by hand in App Store Connect, so the next push doesn't flip it back.
+
+   For apps with platform templates, preview a version-only submission with
+   `python3 laching/tools/store/review.py --ios ios-<version>-<build>`. Only if the owner explicitly requests API
+   submission after testing this build, add `--submit` and the printed `--tested TAG@COMMIT`. After any interruption,
+   preview again in the same clone. Leave unrelated items and unresolved reviews for the owner.
 
 ## 5. Wrap up
 

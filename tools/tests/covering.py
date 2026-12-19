@@ -63,8 +63,8 @@ COVERS: dict[str, tuple[str, ...]] = {
     "tools/smoke-release.sh": ("test_ci_macos",),
     "tools/stamps.py": ("test_stamps", "test_scripts"),  # screenshots.sh, check-layout-ios.py and -android.py
     "tools/store-screenshots.py": ("test_scripts",),
-    "tools/store/listing.py": ("test_store", "test_push_microsoft", "test_push_google", "test_l10n_style"),  # l10n-style.py
-    "tools/store/*": ("test_store", "test_push_microsoft", "test_push_google"),
+    "tools/store/listing.py": ("test_store", "test_review", "test_push_microsoft", "test_push_google", "test_l10n_style"),
+    "tools/store/*": ("test_store", "test_review", "test_push_microsoft", "test_push_google"),
     "tools/synth.py": ("test_synth", "test_scripts"),
     "tools/verify-lock.py": ("test_verify",),
     "tools/verify.sh": ("test_scripts", "test_hook", "test_pins"),
