@@ -36,9 +36,20 @@ public sealed class WindowManager<TId, TWindow>
 
     private TWindow Attach(TId id, TWindow window)
     {
-        window.Activated += (_, args) => lifetime.DidActivate(id, window, args.WindowActivationState != WindowActivationState.Deactivated);
-        window.Closed += (_, _) => lifetime.DidClose(id, window);
+        window.Activated += OnActivated;
+        window.Closed += OnClosed;
         return window;
+
+        void OnActivated(object sender, WindowActivatedEventArgs args) =>
+            lifetime.DidActivate(id, window, args.WindowActivationState != WindowActivationState.Deactivated);
+
+        void OnClosed(object sender, WindowEventArgs args)
+        {
+            // A native event subscription holding the window through its delegate keeps the closed chrome alive.
+            window.Activated -= OnActivated;
+            window.Closed -= OnClosed;
+            lifetime.DidClose(id, window);
+        }
     }
 
     /// <summary>A window closed, after removal and content disposal; reopening the same id here is safe.</summary>
