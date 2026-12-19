@@ -52,6 +52,11 @@ public sealed class SignalHub
     /// <summary>The battery level a "battery low" comment fires below, as it drops past it on battery.</summary>
     public int LowBatteryPercent { get; }
 
+    /// <summary>The coordinator shares the same sources as the busy watch.</summary>
+    public IIdleTimeProvider Idle => idle;
+
+    public IBusyStateProvider Busy => busy;
+
     /// <summary>Whether a line is being spoken right now, beats included (the app's <see cref="SpeechSequencer.IsActive"/>).</summary>
     public Func<bool> IsSpeaking { get; set; } = () => false;
 

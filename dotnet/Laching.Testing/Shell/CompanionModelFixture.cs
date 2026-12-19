@@ -1,4 +1,6 @@
+using Laching.Companion.Shell.App;
 using Laching.Companion.Shell.Signals;
+using Laching.Companion.Shell.Speech;
 using Laching.Core.Settings;
 using Laching.Core.Store;
 using Laching.Testing.Conformance;
@@ -27,6 +29,10 @@ public sealed class CompanionModelFixture<TWindow>
     public SignalHub Signals { get; }
     public MockStoreBackend Backend { get; }
     public PurchaseStore Purchases { get; }
+
+    /// <summary>The fake services with the app's own voice library and an optional device time zone.</summary>
+    public CompanionModelSources Sources(VoiceLibrary voices, TimeZoneInfo? timeZone = null) =>
+        new(Clock, timeZone ?? TimeZone, Speaker, Chime, Notifier, Signals, Purchases, voices, Seed);
 
     public CompanionModelFixture(ProductCatalog catalog, DateTimeOffset? start = null, FakeAudio? audio = null)
     {
