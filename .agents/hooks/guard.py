@@ -22,7 +22,18 @@ GENERATED = [  # regexes on the path: generated files read by grep or a range wh
     r"(^|/)tools/landing/package-lock\.json$",
 ]
 OUTLINE = r"grep -n '^\(func\|class\|struct\|extension\|public\|##\)'"
-WHOLE = re.compile(r"(^|[|;&(]\s*|\s)(cat|less|more|bat|nl|view)\b")  # readers that print a file whole
+QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+WORD = r"(?:" + QUOTED.pattern + r"|[^\s'\"])"
+PREFIX = re.compile(r"(?:\w+=" + WORD + r"*|\d*[<>]{1,2}\s*" + WORD + r"+|if|elif|while|until|then|do|else|!|\{|(?:[\w./-]*/)?"
+                    r"(?P<wrapper>sudo|doas|xargs|time|timeout|command|builtin|exec|eval|env|nice|nohup|stdbuf|watch|caffeinate"
+                    r"|arch|busybox|noglob|nocorrect|rtk|bash|sh|zsh|pwsh|powershell(?:\.exe)?))\s+")
+OPTION = re.compile(r"(-\S+|\d[\w.]*)\s+")
+VALUE = re.compile(WORD + r"+\s+")
+TAKES_VALUE = {"sudo": {"-u", "-g", "--user", "--group"}, "doas": {"-u"}, "env": {"-u", "--unset", "-C", "--chdir"},
+               "timeout": {"-s", "--signal", "-k", "--kill-after"}, "xargs": {"-I", "-J", "-E", "-d", "--delimiter"}}
+WHOLE = re.compile(r"(?:[\w./-]*/|\\)?(cat|less|more|bat|nl|view|sed)(?![\w./-])")
+FIND_EXEC = re.compile(r"(?:[\w./-]*/)?find\s+(?:" + WORD + r"+\s+)*?-exec(?:dir)?\s+")
+SED_IN_PLACE = re.compile(r"--in-place(?:=|$)|-[Ealnrsuz]*[iI]")
 READERS = {"read", "view"}  # Read, Copilot's view
 EDITORS = {"str_replace_editor", "edit"}  # Copilot's str_replace_editor (`Edit` under PascalCase) reads with command "view"
 SHELLS = {"bash", "shell", "powershell"}  # Copilot's bash and powershell (both `Bash` under PascalCase), Codex's shell
@@ -78,20 +89,99 @@ def whole(args, lines):
     return len(view_range) < 2 or view_range[1] == -1 or (view_range[0] <= 1 and view_range[1] >= lines)
 
 
-def quoted(text, escape):
-    """The quote that is still open at the end of `text` (the start of a shell command), else "". `escape` is the
-    shell's escape character, which a single-quoted string does not have."""
-    quote, escaped = "", False
-    for char in text:
+def steps(command, powershell):
+    """Split at unquoted command boundaries. Keep pipes and semicolons in grep patterns and sed scripts."""
+    escape, boundaries = ("`", "{}") if powershell else ("\\", "()`")
+    outer_quotes = []
+    start, quote, escaped = 0, "", False
+    for i, char in enumerate(command):
         if escaped:
             escaped = False
-        elif char == escape and quote != "'":
+            continue
+        if char == escape and quote != "'":
             escaped = True
+            continue
+        if char == "(" and not powershell and (not quote or (quote == '"' and i and command[i - 1] == "$")):
+            outer_quotes.append(quote)  # "$(...)" runs a command even inside double quotes
+            quote = ""
+        elif char == ")" and not quote and outer_quotes:
+            quote = outer_quotes.pop()
         elif quote:
             quote = "" if char == quote else quote
+            continue
         elif char in "'\"":
             quote = char
-    return quote
+            continue
+        if char == "&" and ((i and command[i - 1] in "<>|") or command.startswith("&>", i)):
+            continue  # redirection, e.g. 2>&1
+        if char in "|;&\n" + boundaries:
+            yield command[start:i].strip()
+            start = i + 1
+    yield command[start:].strip()
+
+
+def in_place(args):
+    """Only sed's own options count. A script, a script filename or an operand after -- can start with -i."""
+    words = iter(QUOTED.sub("''", args).split())
+    for word in words:
+        if word == "--":
+            break
+        if word in ("--expression", "--file") or re.fullmatch(r"-[Ealnrsuz]*[ef]", word):
+            next(words, None)
+        elif SED_IN_PLACE.match(word):
+            return True
+    return False
+
+
+def command_start(segment):
+    """Skip assignments, redirects, keywords and wrappers. A quoted shell script needs its own pass."""
+    pos = 0
+    while prefix := PREFIX.match(segment, pos):
+        pos = prefix.end()
+        wrapper = prefix["wrapper"]
+        if not wrapper:
+            continue
+        while option := OPTION.match(segment, pos):
+            pos = option.end()
+            if option[1] == "--":
+                break
+            if option[1] in TAKES_VALUE.get(wrapper, ()):
+                value = VALUE.match(segment, pos)
+                if not value:
+                    break
+                pos = value.end()
+            elif wrapper in ("bash", "sh", "zsh") and re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", option[1]):
+                script = QUOTED.match(segment, pos)
+                if script:
+                    return pos, script[0][1:-1]
+                break
+    return pos, None
+
+
+def whole_reads(command, powershell):
+    """Yield the steps that print a file whole. Only inspect paths in the step doing the read."""
+    for segment in steps(command, powershell):
+        if powershell:
+            segment = re.sub(r"^\$\w+\s*=\s*", "", segment)
+        pos, script = command_start(segment)
+        if script is not None:
+            yield from whole_reads(script, False)
+            continue
+        find = FIND_EXEC.match(segment, pos)
+        if find:
+            pos = find.end()
+        body = segment[pos:]
+        reader = WHOLE.match(body)
+        if reader and reader[1] == "sed":
+            args = body[reader.end():]
+            if SED_RANGE.search(args) or in_place(args):
+                continue
+        elif PS_WHOLE.match(body) or (reader and reader[1] == "cat"):
+            if PS_RANGE.search(body):
+                continue
+        elif not reader:
+            continue
+        yield body if find and "{}" not in body else segment
 
 
 def main():
@@ -113,19 +203,7 @@ def main():
         if isinstance(command, list):  # Codex sends argv
             command = " ".join(map(str, command))
         command = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?^\s*\1\s*$", "", command, flags=re.S | re.M)
-        escape = "`" if tool == "powershell" else "\\"  # PascalCase names powershell `Bash`: it is then read as bash
-        steps = re.split(r"(\|\||&&|[|;\n])", command)  # judge each simple command on its own; odd items are separators
-        for index in range(0, len(steps), 2):
-            segment = steps[index]
-            unix = WHOLE.search(segment)
-            powershell = PS_WHOLE.search(segment)
-            if powershell and quoted("".join(steps[:index]), escape):  # it starts inside a quote: `grep 'func\|type' x`
-                powershell = None
-            bounded = powershell or (unix and unix.group(2) == "cat")  # bash's other readers have no such parameters
-            reader = (unix or powershell) and not (bounded and PS_RANGE.search(segment))
-            sed = re.search(r"\bsed\b", segment) and not SED_RANGE.search(segment)
-            if not (reader or sed):
-                continue
+        for segment in whole_reads(command, tool == "powershell"):
             previous = ""
             for word in segment.split():
                 word = word.strip("'\"")
