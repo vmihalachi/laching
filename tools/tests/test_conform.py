@@ -588,7 +588,7 @@ class ConformTests(FixtureAppTestCase):
         self.assertEqual(self.agents()[0], 0)
         text = (self.root / "AGENTS.md").read_text("utf8")
         self.assertTrue(text.startswith(own), text)
-        self.assertIn("<!-- laching: Sessions -->\n## Sessions\n\nOne task per session", text)
+        self.assertIn("<!-- laching: Sessions -->\n## Sessions\n\nUse ranges for large files", text)
         self.assertIn("`python3 laching/tools/companion.py bump X.Y.Z`", text)
         self.assertNotIn("{laching}", text)
         self.assertEqual(text.count("<!-- /laching -->"), 4)
@@ -602,7 +602,7 @@ class ConformTests(FixtureAppTestCase):
         self.write("AGENTS.md", added)
         self.assertIn("The app's own line.", added)
         self.assertEqual(self.problems(), [])
-        self.write("AGENTS.md", added.replace("One task per session", "Several tasks per session"))
+        self.write("AGENTS.md", added.replace("Use ranges for large files", "Read large files whole"))
         self.assertEqual(self.problems(), [
             'AGENTS.md: Laching\'s section "Sessions" differs from laching/tools/agents/shared.md: python3 laching/tools/'
             "companion.py agents writes it back (what is the app's own goes after <!-- /laching -->)"])

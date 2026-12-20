@@ -282,7 +282,7 @@ fail when the app drifts from the tools (each rule: `conform.py`'s docstring):
   <!-- laching: Sessions -->
   ## Sessions
 
-  One task per session: ...
+  Use ranges for large files (`hooks.bigFileLines`). Preserve concurrent work across handoffs.
   <!-- /laching -->
 
   The app's own line about sessions.

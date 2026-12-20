@@ -4,13 +4,11 @@ MIT companion packages for mybackhurts, sunnysays and Mister Pagliacci. Swift is
 for scheduling, system signals, shells, purchases and companion UI. C# replays Swift vectors,
 Kotlin the scheduler subset. Separate `web/` packages serve Adjudeca behind Cloudflare.
 
-## Read this first
+## Generated files
 
-The hook blocks whole reads of generated files and text over 600 lines. Read outlines then ranges
-(`grep -nE '^[[:space:]]*(def|class|struct|extension|func|public|open|private|internal|override) '`).
-Search generated `conformance/*/` vectors and `Sources/LachingTesting/Fixtures/Fixture{Vector,Raster}Art.swift`
-selectively. Never hand-edit vectors. Regenerate with `scripts/conformance.sh` and `scripts/fixture-art.sh` respectively.
-Skip `tools/landing/package-lock.json`.
+The hook requires ranges for generated files and text over 600 lines. Regenerate `conformance/*/` vectors
+with `scripts/conformance.sh` and `Sources/LachingTesting/Fixtures/Fixture{Vector,Raster}Art.swift`
+with `scripts/fixture-art.sh`. Never edit vectors by hand.
 
 ## Doc map
 
@@ -48,21 +46,13 @@ Swift products live in `Sources/` with `Tests/<Product>Tests/`. See `docs/layout
 
 ## Planned work
 
-Planned work lives in [GitHub Issues](https://github.com/vmihalachi/laching/issues), not in files (`gh issue list`,
-`gh issue view N`). Read the issue before starting and work only on what it says; a `decision` issue waits for the
-owner's choice. Comment what you found as you go, tick the checkboxes, use `Fixes #N` when done or `Refs #N` for partial work.
-Something found along the way is a new issue, not a note in a file. The labels and the shape of an issue:
-`docs/issues.md`.
-
-## Finding code
-
-The map in `docs/layout.md`: every Swift file has a C# twin, at the same relative path unless the map says otherwise
-(`LachingCore`'s `Drawing/` has none: it is Swift and Kotlin only), so `grep -rn` on a type name finds both sides. The
-Kotlin twins are under `kotlin/*/src/main/kotlin/laching/` (the `port-to-kotlin` skill).
+[GitHub Issues](https://github.com/vmihalachi/laching/issues) own scope, progress and follow-ups.
+A `decision` issue awaits the owner's choice. Keep checkboxes current. Use `Fixes #N` for completion
+and `Refs #N` for partial work. See `docs/issues.md`.
 
 ## Skills
 
-Read the matching `.agents/skills/<name>/SKILL.md` first. See `docs/layout.md` for agent links.
+Task guides live in `.agents/skills/`. Kotlin mirrors live under `kotlin/*/src/main/kotlin/laching/`.
 
 - `add-scheduler-behavior`: new or changed `ReminderScheduler` behavior, from config field to the C# and Kotlin ports.
 - `port-to-csharp`: mirroring any Swift change in `dotnet/`.
@@ -98,13 +88,7 @@ The short form; the full rules with their examples are in `docs/conventions.md`.
 - **Versioning:** SemVer, one tag per release, no changelog file: the release notes are the merged pull requests'
   titles, so label a breaking one `breaking`. A change never bumps or tags. The full rule is in `docs/conventions.md`,
   releasing in the `release` skill.
-- **Nothing waits in the foreground:** a long command (a build, a test run, a VM job) runs in the background and
-  reports when it exits; a CI run is watched by one background `gh run watch <id> --exit-status`; no foreground `sleep`
-  and no loop around one to poll (`while`/`until`, or a `for` that `break`s). In the apps `tools/hooks/hook.py` refuses
-  both.
+- App hooks block foreground `sleep` and polling loops. Background long jobs and report their results.
+
 - Formatting is enforced in CI: `.swift-format` (4 spaces, 140 columns), `dotnet/.editorconfig`, `web/.editorconfig`
   and `kotlin/.editorconfig` (ktlint).
-
-## Sessions
-
-One task per session. Start fresh for unrelated work and hand off follow-ups. Use `jbcontext search` for unknown code. Use `/compact` at milestones in long sessions.

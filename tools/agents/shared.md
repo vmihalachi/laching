@@ -33,5 +33,4 @@ Ask about large, risky, outward-facing or unrelated changes.
 
 ## Sessions
 
-One task per session. Start fresh for unrelated work and hand off follow-ups. Use `jbcontext search` for unknown code.
-Read large files by outline and range only (`hooks.bigFileLines`). Use `/compact` at milestones in long sessions.
+Use ranges for large files (`hooks.bigFileLines`). Preserve concurrent work across handoffs.
