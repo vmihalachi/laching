@@ -1051,18 +1051,35 @@ esac
         self.assertIn("name = app;", project.read_text("utf8"), "regenerated in place")
 
     @unittest.skipUnless(sys.platform == "darwin", "ditto and lsregister are macOS tools")
-    def test_install_dev_copies_the_debug_build(self):
+    def test_install_dev_copies_only_the_configured_debug_build(self):
         built = self.root / "products"
-        (built / "Fixture.app" / "Contents").mkdir(parents=True)
+        info = built / "Fixture.app" / "Contents" / "Info.plist"
+        info.parent.mkdir(parents=True)
+        info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "app.fixture.dev"}, fmt=plistlib.FMT_BINARY))
         home = self.root / "home"
+        installed = home / "Applications" / "Fixture Dev.app" / "Contents" / "Info.plist"
         env = {"CONFIGURATION": "Debug", "BUILT_PRODUCTS_DIR": str(built), "FULL_PRODUCT_NAME": "Fixture.app",
-               "PROJECT_DIR": str(self.root / "macos"), "HOME": str(home), "CI": ""}
+               "PROJECT_DIR": str(self.root / "macos"), "HOME": str(home), "CI": "", "PRODUCT_BUNDLE_IDENTIFIER": "app.fixture.dev"}
         result = self.run_script("install-dev.sh", env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((home / "Applications" / "Fixture Dev.app" / "Contents").is_dir())
-        release = self.run_script("install-dev.sh", env={**env, "CONFIGURATION": "Release", "HOME": str(self.root / "h2")})
-        self.assertEqual(release.returncode, 0)
-        self.assertFalse((self.root / "h2").exists(), "Release builds are skipped")
+        original = info.read_bytes()
+        self.assertEqual(installed.read_bytes(), original)
+        for overrides in ({"CONFIGURATION": "Release"}, {"CI": "1"}):
+            with self.subTest(overrides=overrides):
+                result = self.run_script("install-dev.sh", env={**env, **overrides, "HOME": str(self.root / "h2")})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse((self.root / "h2").exists())
+
+        # A custom product can disagree with the scheme's build settings. Check the finished bundle.
+        for content in (plistlib.dumps({"CFBundleIdentifier": "app.fixture.qa"}), plistlib.dumps({}), b"malformed", None):
+            with self.subTest(plist=content):
+                if content is None:
+                    info.unlink()
+                else:
+                    info.write_bytes(content)
+                result = self.run_script("install-dev.sh", env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(installed.read_bytes(), original)
 
 
 @unittest.skipIf(WINDOWS, "the fake dotnet is an sh script")
