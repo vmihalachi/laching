@@ -801,7 +801,8 @@ Google Play through the Play Developer API (`push-google.py status|prepare|relea
 
 - `prepare [--only text,graphics,products] [lang ...]`: the listing text in every language, the icon, feature graphic
   and phone and tablet screenshots in one edit, and `store.apple.iaps` as one-time products priced in USD and converted
-  per region.
+  per region. Text updates keep each language’s existing preview video. If Play returns a different or missing
+  preview, the tool discards the edit before committing it.
 - `release <bundle.aab> --track <track> [--rollout <percent> | --draft]`: in one edit, uploads the signed app bundle
   (`edits.bundles.upload`) and sets the track's release to its version code (`edits.tracks.update`): to every user of
   the track (`--rollout 100`, the default: status `completed`), to a percentage of them (a staged rollout: `inProgress`
