@@ -29,7 +29,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`stamps.py`](#stampspy) | What each shot was rendered from, so the screenshot tools skip the unchanged ones. |
 | [`screens.py`](#screenspy) | The same screens on the Mac, Windows, iOS and Android, from one manifest. |
 | [`pillowcheck.py`](#screenspy) | The Python and Pillow the image tools need, or the one line that installs them. |
-| [`install-dev.sh`, `dev-icon.swift`](#install-devsh-and-dev-iconswift) | The Debug build in `~/Applications`, and its DEV-banded icon. |
+| [`install-dev.sh`, `dev-icon.swift`](#install-devsh-and-dev-iconswift) | Installs the Dev build by bundle ID and supplies its DEV-banded icon. |
 | [`conformance.sh`](#conformancesh) | Regenerates the app's vectors from its Swift core. |
 | [`verify.sh`](#verifysh) | Runs the checks that apply to changed paths, plus the pin check. |
 | [`verify-lib.sh`](#verify-libsh-and-verify-lockpy) | The shared harness the app's own checks register with. |
@@ -608,7 +608,11 @@ instead. `pillowcheck.py` is that check, which `store-screenshots.py` makes too.
 
 ## `install-dev.sh` and `dev-icon.swift`
 
-The Debug build in `~/Applications/<devAppName>.app`; its DEV-banded icon.
+Run `"$PROJECT_DIR/../laching/tools/install-dev.sh"` as the Mac scheme's build post-action after signing.
+It copies a local Debug build to `~/Applications/<mac.devAppName>.app` and registers that copy with Launch Services.
+When `devBundleId` is set, the built product's `CFBundleIdentifier` must match it. A QA or preview build with a
+different ID leaves the installed app alone. CI, Release and products without a readable bundle ID are skipped.
+`dev-icon.swift` adds the DEV band to the icon.
 
 ## `conformance.sh`
 
