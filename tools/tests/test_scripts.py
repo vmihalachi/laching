@@ -478,7 +478,7 @@ while not (state / "killed").exists():
             "-gpu swiftshader_indirect"])
         self.assertEqual([line for line in lines if line.startswith(
             ("start", "install", "font_scale", "posture", "user-rotation", "kill", "save"))], [
-            "save laching-screens", "install app-debug.apk", "font_scale 2.0", "posture 3",
+            "font_scale 1.0", "save laching-screens", "install app-debug.apk", "font_scale 2.0", "posture 3",
             "user-rotation lock 1",  # portrait on a display that is landscape at rest
             "start en US screens today", "start en US two settings", "start de DE screens today", "start de DE two settings",
             "font_scale 1.0", "user-rotation free", "kill",
@@ -491,11 +491,11 @@ while not (state / "killed").exists():
         self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
         self.assertIn("Every screen fits on Pixel_8 in: en", passing.stdout)
         lines = self.log.read_text().splitlines()
-        self.assertEqual([line for line in lines if line.startswith(("emulator ", "save", "install", "start"))], [
+        self.assertEqual([line for line in lines if line.startswith(("emulator ", "font_scale", "save", "install", "start"))], [
             "emulator -avd Pixel_8 -port 5554 -no-window -no-audio -no-boot-anim -snapshot laching-screens "
             "-no-snapshot-save -gpu swiftshader_indirect",
-            "install app-debug.apk", "start en US screens today",
-        ], "the second run loads the snapshot, saves nothing, and installs the app again")
+            "font_scale 1.0", "install app-debug.apk", "start en US screens today",
+        ], "a loaded snapshot also starts at normal text size")
 
         self.log.unlink()
         (state / "killed").unlink()
@@ -504,13 +504,13 @@ while not (state / "killed").exists():
         self.assertEqual(cold.returncode, 0, cold.stdout + cold.stderr)
         lines = self.log.read_text().splitlines()
         self.assertIn("-no-snapshot-load -no-snapshot-save", lines[0])
-        self.assertIn("save laching-screens", lines)
+        self.assertLess(lines.index("font_scale 1.0"), lines.index("save laching-screens"))
 
-        # The same check again: the APK and the settings haven't changed, so no emulator boots.
+        # The default and an explicit 1.0 use the same stamp, so no emulator boots.
         self.log.unlink()
         (state / "killed").unlink()
         skipped = self.run_script("check-layout-android.py", "--apk", str(apk), "--devices", "Pixel_8", "--only", "today",
-                                  "en", env=env)
+                                  "--font-scale", "1.0", "en", env=env)
         self.assertEqual(skipped.returncode, 0, skipped.stdout + skipped.stderr)
         self.assertRegex(skipped.stdout + skipped.stderr, r"android-Pixel_8 en: skipped, 2 shot\(s\) unchanged since ")
         self.assertFalse(self.log.exists(), "no emulator, no adb")

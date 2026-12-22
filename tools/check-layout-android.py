@@ -107,7 +107,7 @@ def main() -> int:
     parser.add_argument("--devices", default="", help="AVD names, comma-separated; default: screens.platforms' android avds")
     parser.add_argument("--only", default="", help="just these shots (comma-separated), in one launch")
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("LAYOUT_JOBS", "2")), help="emulators at a time")
-    parser.add_argument("--font-scale", type=float, help="the system font scale for the run, e.g. 2.0")
+    parser.add_argument("--font-scale", type=float, help="the system font scale for the run (default 1.0, largest 2.0)")
     parser.add_argument("--orientation", choices=("portrait", "landscape"),
                         help="turn the screen, auto-rotate off; default: the AVD's platform's orientation")
     parser.add_argument("--posture", choices=tuple(avd.POSTURES),
@@ -139,7 +139,7 @@ def main() -> int:
     renders: dict[tuple[str, str], stamps.Render] = {}
     select = f"only={','.join(only)}"
     for device in devices:
-        settings = {"device": device, "mode": args.mode, "fontScale": str(args.font_scale or ""),
+        settings = {"device": device, "mode": args.mode, "fontScale": str(args.font_scale or 1.0),
                     "turned": repr(turned[device]), "plan": repr(plan[device])}
         for language in languages:
             stamp_of[(device, language)] = stamps.stamp(apk, language, settings)
