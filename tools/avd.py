@@ -52,7 +52,7 @@ LAUNCH_TIMEOUT = 600  # seconds for one run of the app
 OFFLINE_TIMEOUT = 60  # seconds for an emulator that dropped offline during a run to come back
 FIRST_PORT = 5554  # adb's emulator ports: 5554, 5556, … (each AVD takes a console and an adb port)
 SNAPSHOT = "laching-screens"  # the AVD snapshot a cold boot saves and later runs load
-SETUP = 1  # what a snapshot holds (demo_mode): bump it when that changes, so every AVD saves a new one
+SETUP = 2  # what a snapshot holds (demo_mode): bump it when that changes, so every AVD saves a new one
 TOKEN = "debug.laching.snapshot"  # a property only RAM keeps: a cold boot lacks it, a loaded snapshot has it
 # A foldable AVD's postures: the console's `posture <id>`, and the device state the system commits for it.
 POSTURES = {"closed": ("1", "CLOSED"), "half-open": ("2", "HALF_OPENED"), "open": ("3", "OPENED")}
@@ -302,7 +302,10 @@ class Emulator:
             self.note(f"(couldn't write {self.marker}: {error}; the next run cold-boots too)")
 
     def demo_mode(self) -> None:
-        """The status bar as the stores show it: 09:41, a full battery, Wi-Fi, no notifications."""
+        """Normal text size and the store status bar: 09:41, a full battery, Wi-Fi, no notifications."""
+        # A cold boot can retain a previous run's large text even after a reset just before shutdown.
+        # Set it before saving a snapshot and again when loading one. A layout run can still override it.
+        self.font_scale(None)
         self.shell("settings", "put", "global", "sysui_demo_allowed", "1")
         for extras in (("command", "enter"), ("command", "clock", "hhmm", "0941"),
                        ("command", "battery", "level", "100", "plugged", "false"),

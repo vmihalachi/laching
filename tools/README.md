@@ -534,7 +534,9 @@ launch per distinct shot env in screenshot mode with Laching's intent extras (`L
 `--jobs` emulators at a time (`LAYOUT_JOBS`), `--font-scale 2.0` for the largest text, `--posture closed|half-open|open`
 to fold a foldable AVD and `--orientation portrait|landscape` to turn the screen (else the platform's `posture` and
 `orientation`). An AVD and language whose last check passed with the same APK and settings is skipped, and an AVD with
-nothing left to check doesn't boot. The SDK's `aapt2` separates translated strings by language (`stamps.py`).
+nothing left to check doesn't boot. Every boot starts at font scale 1.0, including a loaded snapshot. The default
+and an explicit `--font-scale 1.0` share a cache entry. The SDK's `aapt2` separates translated strings by language
+(`stamps.py`).
 `--force` or `--cold` checks every requested language.
 
 ## `check-layout-ios.py`, `sim.py` and `layoutcheck.py`
