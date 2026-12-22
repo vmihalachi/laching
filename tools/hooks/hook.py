@@ -935,6 +935,40 @@ def pre(event):
         pre_one(one)
 
 
+def grep_context(segment):
+    """Git's global -C takes a directory. Only the options after the grep subcommand can request context."""
+    if not re.match(r"\s*git\s+(?:-[Cc]|grep)\s", segment):
+        return bool(CONTEXT.search(segment))
+    try:
+        words = shlex.split(segment)
+    except ValueError:
+        return True
+    i = 1
+    while i < len(words) and words[i] in ("-C", "-c"):
+        i += 2
+    if i >= len(words) or words[i] != "grep":
+        return bool(CONTEXT.search(segment))
+    # Git accepts unambiguous long option prefixes and -NUM for -C NUM.
+    context = ("--context", "--before-context", "--after-context", "--function-context", "--show-function")
+    args = iter(words[i + 1:])
+    for arg in args:
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            option = arg.partition("=")[0]
+            if any(name.startswith(option) for name in context):
+                return True
+        elif arg.startswith("-"):
+            for end, flag in enumerate(arg[1:], 2):
+                if flag in "efm":  # pattern, file name or match limit, attached or in the next word
+                    if end == len(arg):
+                        next(args, None)  # even '--' can be the pattern
+                    break
+                if flag in "ABCWp" or flag.isdigit():
+                    return True
+    return False
+
+
 def pre_one(event):
     tool, args = event.get("tool_name", ""), event.get("tool_input") or {}
     if tool == "Read":
@@ -969,7 +1003,7 @@ def pre_one(event):
                 if not re.search(r"[\w*-]\.\w+$", word):  # a file name, not a bare extension in prose
                     continue
                 reason = guarded(word, for_edit=False)
-                if reason and (READERS.search(segment) or CONTEXT.search(segment) or re.search(
+                if reason and (READERS.search(segment) or grep_context(segment) or re.search(
                         r"\bgit\s+(diff|show|log\s+-p)\b(?!.*--(stat|name-only|numstat|shortstat))", segment)):
                     deny(reason)
                 if whole and (lines := big(word)):
