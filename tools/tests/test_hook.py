@@ -346,6 +346,26 @@ class PreToolUse(HookTestCase):
         self.assertTrue(self.blocked("Edit", file_path=str(self.root / "macos/ext/Localizable.xcstrings")))
         self.assertFalse(self.blocked("Edit", file_path=str(self.root / "macos/ext/real.txt")))
 
+    def test_git_directory_is_not_grep_context(self):
+        catalog = "macos/Fixture/Resources/Localizable.xcstrings"
+        for command in (
+            f"git -C subproject -c core.fsmonitor=false grep -l term -- 'docs/**' ':!{catalog}'",
+            f"git -C 'two words' grep -n Skip -- {catalog}",
+            ["git", "-c", "core.fsmonitor=false", "-C", ".", "grep", "-n", "Skip", "--", catalog],
+        ):
+            with self.subTest(command=command):
+                self.assertFalse(self.blocked("Bash", command=command))
+        for command in (
+            f"git -C . grep -C 2 Skip -- {catalog}",
+            ["git", "-C", "two words", "grep", "-nA2", "Skip", "--", catalog],
+            f"git -C . grep --before-context=2 Skip -- {catalog}",
+            f"git -C . diff -- {catalog}",
+            f"git -C . grep -n Skip -- docs && cat {catalog}",
+            f"git -C . grep -n Skip -- '{catalog}",
+        ):
+            with self.subTest(command=command):
+                self.assertTrue(self.blocked("Bash", command=command))
+
     def test_bash(self):
         xcstrings = "macos/Fixture/Resources/Localizable.xcstrings"
         self.assertTrue(self.blocked("Bash", command=f"cat {xcstrings}"))

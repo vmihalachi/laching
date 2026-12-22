@@ -935,6 +935,24 @@ def pre(event):
         pre_one(one)
 
 
+def grep_context(segment):
+    """Git's global -C takes a directory. Only the options after the grep subcommand can request context."""
+    if not CONTEXT.search(segment):
+        return False
+    if not re.match(r"\s*git\s+-[Cc]\s", segment):
+        return True
+    try:
+        words = shlex.split(segment)
+    except ValueError:
+        return True
+    i = 1
+    while i < len(words) and words[i] in ("-C", "-c"):
+        i += 2
+    if i >= len(words) or words[i] != "grep":
+        return True
+    return bool(CONTEXT.search(" ".join(words[i:])))
+
+
 def pre_one(event):
     tool, args = event.get("tool_name", ""), event.get("tool_input") or {}
     if tool == "Read":
@@ -969,7 +987,7 @@ def pre_one(event):
                 if not re.search(r"[\w*-]\.\w+$", word):  # a file name, not a bare extension in prose
                     continue
                 reason = guarded(word, for_edit=False)
-                if reason and (READERS.search(segment) or CONTEXT.search(segment) or re.search(
+                if reason and (READERS.search(segment) or grep_context(segment) or re.search(
                         r"\bgit\s+(diff|show|log\s+-p)\b(?!.*--(stat|name-only|numstat|shortstat))", segment)):
                     deny(reason)
                 if whole and (lines := big(word)):
