@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Security.ExchangeActiveSyncProvisioning;
 using Windows.Services.Store;
 using Windows.System;
 
@@ -28,7 +30,48 @@ public sealed record AppFeedback(string Email, string StoreProductId)
     /// <summary>The web listing, for when the Store app is missing.</summary>
     public Uri ListingUri => new($"https://apps.microsoft.com/detail/{StoreProductId}");
 
-    public Uri MailUri => new("mailto:" + Email);
+    /// <summary>Supply the app's display name to prefill an editable footer with its version, OS and hardware model.</summary>
+    public string? AppName { get; init; }
+
+    /// <summary>The installed package version, including its build and revision, shared by Settings and the draft.</summary>
+    public static string AppVersion
+    {
+        get
+        {
+            try
+            {
+                return VersionString(Package.Current.Id.Version);
+            }
+            catch { return ""; } // Unpackaged host.
+        }
+    }
+
+    internal static string VersionString(PackageVersion version) =>
+        $"{version.Major}.{version.Minor}.{version.Build}.{version.Revision}";
+
+    public Uri MailUri
+    {
+        get
+        {
+            if (AppName is null) return new Uri("mailto:" + Email);
+            string? model = null;
+            try
+            {
+                // Product model only. Never include a machine name, user name or device ID.
+                model = new EasClientDeviceInformation().SystemProductName;
+            }
+            catch { /* Hardware metadata is optional. */ }
+            return DraftUri(AppName, AppVersion, $"Windows {Environment.OSVersion.Version}", model);
+        }
+    }
+
+    internal Uri DraftUri(string name, string version, string system, string? model)
+    {
+        var app = version.Length == 0 ? name : $"{name} {version}";
+        var device = string.IsNullOrWhiteSpace(model) ? system : $"{system} · {model}";
+        var body = $"\r\n\r\n───────────────\r\n{app}\r\n{device}";
+        return new Uri($"mailto:{Email}?body={Uri.EscapeDataString(body)}");
+    }
 
     /// <summary>Opens the Store on the app's review page, or the web listing when the Store is unavailable.</summary>
     public async Task OpenReviewAsync()
