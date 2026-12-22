@@ -12,7 +12,7 @@ Usage (from the app's root):
 prepare  without --apply prints what it would change: against Google Play when the credentials are there, against the
          local files alone when they aren't. With --apply it writes, per part in --only (default all three):
            text      each language's title, short and full description (`google.title`, `.short`, `.full` from
-                     `store.dir`/<lang>.md), added where Google Play doesn't have the language yet
+                     `store.dir`/<lang>.md), keeping the existing preview video if there is one
            graphics  the source language's icon (`store.google.icon`, google/icon-512.png) and feature graphic
                      (`.featureGraphic`, google/feature-graphic.png), and per language that has a folder the phone
                      screenshots (`.phoneScreenshots`/<lang>/*.png, google/phone) and the tablet ones
@@ -256,7 +256,12 @@ def prepare_text(api: Client | None, edit: str | None, store: Listing, langs, ap
             continue
         print(f"text {code}: {'add' if api and not current else 'update'} {', '.join(changed)}")
         if apply:
-            api.call("PUT", f"edits/{edit}/listings/{code}", body)
+            video = (current or {}).get("video")
+            if video:
+                body["video"] = video
+            updated = api.call("PUT", f"edits/{edit}/listings/{code}", body)
+            if video and updated.get("video") != video:
+                raise ApiError(f"{code}: listing text update did not preserve the preview video")
 
 
 def prepare_graphics(api: Client | None, edit: str | None, store: Listing, langs, apply: bool) -> None:

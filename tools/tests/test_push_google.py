@@ -64,6 +64,8 @@ class FakeApi:
             return {"versionCode": 7, "sha256": hashlib.sha256(data).hexdigest()}
         if (method, path) == ("GET", "edits/e1/listings"):
             return {"listings": self.listings}
+        if method == "PUT" and path.startswith("edits/e1/listings/"):
+            return dict(body)
         if method == "GET" and path.startswith("edits/e1/listings/"):
             return {"images": self.images.get(path.removeprefix("edits/e1/listings/"), [])}
         if (method, path) == ("GET", "oneTimeProducts"):
@@ -155,9 +157,39 @@ class PrepareTests(PushGoogleTestCase):
         self.assertEqual(api.paths("POST")[-1], "edits/e1:commit")
         self.assertNotIn("edits/e1", api.paths("DELETE"), "a committed edit isn't deleted")
 
+    def test_text_changes_keep_the_preview_for_its_language(self):
+        (self.store.dir / "de.md").write_text("\n".join(GOOGLE_PAGE), "utf8")
+        video = "https://example.org/preview"
+        api = FakeApi(listings=[{"language": "en-US", "video": video}, {"language": "de-DE"}])
+        self.prepare(api, only="text", langs=("en", "de"))
+        writes = {body["language"]: body for method, _, body, *_ in api.calls if method == "PUT"}
+        self.assertEqual(writes["en-US"]["video"], video)
+        self.assertNotIn("video", writes["de-DE"])
+        self.assertIn("edits/e1:commit", api.paths("POST"))
+
+    def test_a_missing_or_replaced_preview_discards_the_edit(self):
+        class ChangedPreview(FakeApi):
+            def call(self, method, path, *args, **kwargs):
+                result = super().call(method, path, *args, **kwargs)
+                if method == "PUT":
+                    result.pop("video", None)
+                    result.update(self.replacement)
+                return result
+
+        for replacement in ({}, {"video": "https://example.org/other"}):
+            with self.subTest(replacement=replacement):
+                api = ChangedPreview(listings=[{"language": "en-US", "video": "https://example.org/original"}])
+                api.replacement = replacement
+                with self.assertRaisesRegex(push.ApiError, "en-US: .*preview video") as error:
+                    self.prepare(api, only="text")
+                self.assertNotIn("example.org", str(error.exception))
+                self.assertNotIn("edits/e1:commit", api.paths("POST"))
+                self.assertEqual(api.paths("DELETE"), ["edits/e1"])
+
     def test_matching_text_and_graphics_are_left_alone(self):
         digest = hashlib.sha256(PNG).hexdigest()
-        listing = {"language": "en-US", "title": "Fixture", "shortDescription": "A friend at the desk.",
+        listing = {"language": "en-US", "title": "Fixture", "video": "https://example.org/preview",
+                   "shortDescription": "A friend at the desk.",
                    "fullDescription": "Fixture says a line now and then."}
         images = {f"en-US/{kind}": [{"sha256": digest}] * len(files)
                   for kind, files in push.graphics(self.store, "en").items()}
