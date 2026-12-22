@@ -948,19 +948,23 @@ def grep_context(segment):
         i += 2
     if i >= len(words) or words[i] != "grep":
         return bool(CONTEXT.search(segment))
-    if CONTEXT.search(" ".join(words[i:])):
-        return True
-    # Git also accepts -NUM for -C NUM and can print the enclosing function or its heading.
-    for arg in words[i + 1:]:
+    # Git accepts unambiguous long option prefixes and -NUM for -C NUM.
+    context = ("--context", "--before-context", "--after-context", "--function-context", "--show-function")
+    args = iter(words[i + 1:])
+    for arg in args:
         if arg == "--":
             break
-        if arg in ("--function-context", "--show-function"):
-            return True
-        if arg.startswith("-") and not arg.startswith("--"):
-            for flag in arg[1:]:
-                if flag in "efm":  # the rest is a pattern, file name or match limit
+        if arg.startswith("--"):
+            option = arg.partition("=")[0]
+            if any(name.startswith(option) for name in context):
+                return True
+        elif arg.startswith("-"):
+            for end, flag in enumerate(arg[1:], 2):
+                if flag in "efm":  # pattern, file name or match limit, attached or in the next word
+                    if end == len(arg):
+                        next(args, None)  # even '--' can be the pattern
                     break
-                if flag in "Wp" or flag.isdigit():
+                if flag in "ABCWp" or flag.isdigit():
                     return True
     return False
 
