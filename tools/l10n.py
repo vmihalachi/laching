@@ -5,7 +5,7 @@ Lets you (and coding agents) find and fill translation gaps without opening a la
 name and path comes from the app's `companion.json` (`languages`, `l10n`, `mac`, `windows`, `conformance`). Python 3
 standard library only. Run from anywhere inside the app:
 
-  python3 laching/tools/l10n.py sync                 # build, then xcstringstool sync the catalog
+  python3 laching/tools/l10n.py sync                 # sync with Xcode, keeping the catalog's key order
   python3 laching/tools/l10n.py status               # summary of gaps per language
   python3 laching/tools/l10n.py status -v            # ...with one line per problem
   python3 laching/tools/l10n.py export [--lang it] [--since REF]
@@ -1062,6 +1062,18 @@ def cmd_add(args) -> int:
     return print_added(*add_strings(json.loads(Path(args.file).read_text("utf8"))))
 
 
+def catalog_key_order(before: list[str], strings: dict) -> list[str]:
+    """Keep the order of surviving keys. Python and Xcode sort mixed case and punctuation differently."""
+    if before == sorted(before):
+        return sorted(strings)
+    kept = [key for key in before if key in strings]
+    existing = set(kept)
+    # Keep Xcode's placement of new keys when it left the others in place.
+    if kept == [key for key in strings if key in existing]:
+        return list(strings)
+    return kept + [key for key in strings if key not in existing]
+
+
 def add_strings(new: dict) -> tuple[list[str], list[str]]:
     """Adds strings that only the Windows/Linux ports use. Xcode never extracts them, so they are `manual` entries:
     `sync` keeps them and `prune` leaves them alone. `new` maps a key to {"comment", "en"} or {"comment", "plural"}; a
@@ -1069,6 +1081,7 @@ def add_strings(new: dict) -> tuple[list[str], list[str]]:
     path = CATALOGS["app"]
     data = load_catalog(path)
     strings = data["strings"]
+    before = list(strings)
     added, errors = [], []
     for key, item in new.items():
         english = item.get("plural") or item.get("en") or key
@@ -1091,7 +1104,7 @@ def add_strings(new: dict) -> tuple[list[str], list[str]]:
         strings[key] = entry
         added.append(key)
     if added:
-        data["strings"] = dict(sorted(strings.items()))
+        data["strings"] = {key: strings[key] for key in catalog_key_order(before, strings)}
         dump_catalog(path, data)
     return added, errors
 
@@ -1124,7 +1137,7 @@ def cmd_prune(args) -> int:
 
 def cmd_sync(args) -> int:
     catalog = CATALOGS["app"]
-    before = set(load_catalog(catalog)["strings"])
+    before = list(load_catalog(catalog)["strings"])
     scheme = CONFIG.require("mac.scheme")
     # An app with an iPhone and iPad target builds that too: strings only it shows (`#if os(iOS)`) would
     # otherwise be marked stale, and `prune` would drop them.
@@ -1162,8 +1175,12 @@ def cmd_sync(args) -> int:
         print(result.stdout + result.stderr)
         fail("xcstringstool sync failed")
     data = load_catalog(catalog)
-    after = set(data["strings"])
-    added = sorted(after - before)
+    strings = data["strings"]
+    order = catalog_key_order(before, strings)
+    if order != list(strings):
+        data["strings"] = {key: strings[key] for key in order}
+        dump_catalog(catalog, data)
+    added = sorted(strings.keys() - before)
     stale = [key for key, entry in data["strings"].items() if entry.get("extractionState") == "stale"]
     print(f"synced {catalog.name}: {len(added)} new, {len(stale)} stale")
     for key in added:

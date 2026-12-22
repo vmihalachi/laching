@@ -353,7 +353,11 @@ the gate again when that ends. It never pushes, tags or reruns anything; a hook 
 
 ## `l10n.py`
 
-String Catalog gaps, work files for translators, apply with validation, `.resw`/`.po` exports; language-scoped phrases.
+String Catalog gaps, work files for translators, apply with validation, `.resw`/`.po` exports and language-scoped phrases.
+
+`sync` and `add` keep existing keys in their original order. Catalogs already sorted by Python stay sorted. In other
+catalogs, `sync` keeps Xcode's placement of new keys when the others stayed in order. Otherwise new keys go at the end.
+Changes to comments, extraction state and which keys are present still come from Xcode.
 
 `apply` ends by regenerating the exports made from the catalog, in each port `companion.json` names (`windows.strings`,
 `l10n.linuxPo`, `android.strings`) and whose folder exists: the files `check` compares, so `check` passes straight after

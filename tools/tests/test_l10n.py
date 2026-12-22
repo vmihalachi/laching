@@ -1070,6 +1070,46 @@ class ExportTests(L10nTestCase):
         self.assertEqual(l10n.collect()["de"]["app"]["Only on Windows"], ["missing"])
 
 
+class CatalogOrderTests(L10nTestCase):
+    def test_port_add_keeps_xcode_order_and_sorted_catalogs_stay_sorted(self):
+        path = l10n.CATALOGS["app"]
+        for before, expected in [
+            (["apple", "Banana"], ["apple", "Banana", "Apricot"]),
+            (["Banana", "apple"], ["Apricot", "Banana", "apple"]),
+        ]:
+            with self.subTest(before=before):
+                l10n.dump_catalog(path, {"strings": {key: {} for key in before}})
+                self.assertEqual(l10n.add_strings({"Apricot": {}}), (["Apricot"], []))
+                self.assertEqual(list(l10n.load_catalog(path)["strings"]), expected)
+
+    def test_sync_keeps_existing_order_and_takes_the_new_data_from_xcode(self):
+        path = l10n.CATALOGS["app"]
+        source = l10n.DERIVED / "Fixture.build" / "Caption.stringsdata"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.touch()
+        updated = {"comment": "New caption", "extractionState": "stale"}
+        for before, extracted, expected in [
+            (["Banana", "Gone", "apple"], ["apple", "Apricot", "Banana"], ["Apricot", "Banana", "apple"]),
+            (["apple", "Gone", "Banana"], ["Banana", "Apricot", "apple"], ["apple", "Banana", "Apricot"]),
+            (["apple", "Gone", "Banana"], ["apple", "Apricot", "Banana"], ["apple", "Apricot", "Banana"]),
+        ]:
+            with self.subTest(before=before):
+                l10n.dump_catalog(path, {"strings": {key: {} for key in before}})
+                entries = {key: updated if key == "Banana" else {} for key in extracted}
+
+                def sync(*args, **kwargs):
+                    l10n.dump_catalog(path, {"version": "1.0", "strings": entries})
+                    return SimpleNamespace(returncode=0)
+
+                with mock.patch.object(l10n.subprocess, "run", side_effect=sync):
+                    result, out = quiet(l10n.cmd_sync, self.args(no_build=True))
+                self.assertEqual(result, 0)
+                self.assertIn("1 new, 1 stale", out)
+                synced = l10n.load_catalog(path)
+                self.assertEqual(list(synced["strings"]), expected)
+                self.assertEqual(synced, {"version": "1.0", "strings": entries})
+
+
 class SinceTests(L10nTestCase):
     """`--since REF` over a landing page kept in its own repository: a submodule, or a nested checkout the app ignores."""
 
