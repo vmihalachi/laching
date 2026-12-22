@@ -937,10 +937,8 @@ def pre(event):
 
 def grep_context(segment):
     """Git's global -C takes a directory. Only the options after the grep subcommand can request context."""
-    if not CONTEXT.search(segment):
-        return False
-    if not re.match(r"\s*git\s+-[Cc]\s", segment):
-        return True
+    if not re.match(r"\s*git\s+(?:-[Cc]|grep)\s", segment):
+        return bool(CONTEXT.search(segment))
     try:
         words = shlex.split(segment)
     except ValueError:
@@ -949,8 +947,22 @@ def grep_context(segment):
     while i < len(words) and words[i] in ("-C", "-c"):
         i += 2
     if i >= len(words) or words[i] != "grep":
+        return bool(CONTEXT.search(segment))
+    if CONTEXT.search(" ".join(words[i:])):
         return True
-    return bool(CONTEXT.search(" ".join(words[i:])))
+    # Git also accepts -NUM for -C NUM and can print the enclosing function or its heading.
+    for arg in words[i + 1:]:
+        if arg == "--":
+            break
+        if arg in ("--function-context", "--show-function"):
+            return True
+        if arg.startswith("-") and not arg.startswith("--"):
+            for flag in arg[1:]:
+                if flag in "efm":  # the rest is a pattern, file name or match limit
+                    break
+                if flag in "Wp" or flag.isdigit():
+                    return True
+    return False
 
 
 def pre_one(event):

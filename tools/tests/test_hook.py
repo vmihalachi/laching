@@ -351,6 +351,8 @@ class PreToolUse(HookTestCase):
         for command in (
             f"git -C subproject -c core.fsmonitor=false grep -l term -- 'docs/**' ':!{catalog}'",
             f"git -C 'two words' grep -n Skip -- {catalog}",
+            f"git -C . grep -nm1 Skip -- {catalog}",
+            f"git -C . grep -e2026 -- {catalog}",
             ["git", "-c", "core.fsmonitor=false", "-C", ".", "grep", "-n", "Skip", "--", catalog],
         ):
             with self.subTest(command=command):
@@ -359,6 +361,14 @@ class PreToolUse(HookTestCase):
             f"git -C . grep -C 2 Skip -- {catalog}",
             ["git", "-C", "two words", "grep", "-nA2", "Skip", "--", catalog],
             f"git -C . grep --before-context=2 Skip -- {catalog}",
+            f"git -C . grep -2 Skip -- {catalog}",
+            f"git -c core.fsmonitor=false grep -n2 Skip -- {catalog}",
+            ["git", "-C", ".", "grep", "-2n", "Skip", "--", catalog],
+            f"git grep -12 Skip -- {catalog}",
+            f"git -C . grep -W Skip -- {catalog}",
+            f"git -C . grep -np Skip -- {catalog}",
+            f"git -C . grep --function-context Skip -- {catalog}",
+            f"git -C . grep --show-function Skip -- {catalog}",
             f"git -C . diff -- {catalog}",
             f"git -C . grep -n Skip -- docs && cat {catalog}",
             f"git -C . grep -n Skip -- '{catalog}",
