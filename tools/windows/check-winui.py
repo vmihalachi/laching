@@ -78,8 +78,8 @@ XAML = [
     (re.compile(r'<Setter\s+Property="(?:\w+\.)?(?:Data|Points|StrokeDashArray)"'),
      "a Style can't share this object between elements; set it on each element"),
     (re.compile(r'x:Name="Language"'), "an element named Language hides FrameworkElement.Language; name it otherwise"),
-    # Consume a quoted argument as a unit. Its digits are text and its ')' doesn't end the call.
-    (re.compile(r"\{x:Bind\s+[\w.:]+\((?:'[^']*'|[^')])*(?<![\w.])-?\d+(?:\.\d+)?\b[^)]*\)"),
+    # Consume a quoted argument as a unit, including caret escapes. Digits and ')' inside it are text.
+    (re.compile(r"\{x:Bind\s+[\w.:]+\((?:'(?:[^^']|\^.)*'|[^')])*(?<![\w.])-?\d+(?:\.\d+)?\b[^)]*\)"),
      "an x:Bind function with a number argument crashes the XAML compiler (WMC9999); bind a static property"),
 ]
 APP_ROOT = re.compile(r"<(?:\w+:)?(?:CompanionApp|Application)\b")

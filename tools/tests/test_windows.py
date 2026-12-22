@@ -427,12 +427,15 @@ class CheckWinUITests(unittest.TestCase):
 <TextBlock Text="{x:Bind Label('12')}" />
 <TextBlock Text="{x:Bind Label('Count (by day)', -0.5)}" />
 <TextBlock Text="{x:Bind Label('12')}" Tag="{x:Bind Inset(8)}" />
+<TextBlock Text="{x:Bind Label('Don^'t count 8')}" />
+<TextBlock Text="{x:Bind Label('Don^'t', 8)}" />
+<TextBlock Text="{x:Bind Label('It^'s 12 (today)', 'Next 2', -3)}" />
 """)
         done = self.lint(labels)
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-        self.assertEqual(done.stdout.count("WMC9999"), 2, done.stdout)
-        self.assertIn("Labels.xaml:4:", done.stdout)
-        self.assertIn("Labels.xaml:5:", done.stdout)
+        self.assertEqual(done.stdout.count("WMC9999"), 4, done.stdout)
+        for line in (4, 5, 7, 8):
+            self.assertIn(f"Labels.xaml:{line}:", done.stdout)
 
     def test_the_app_xaml_sits_next_to_the_project(self):
         app = '<shell:CompanionApp x:Class="Fixture.App" xmlns:shell="using:Laching.Windows.Companion">\n</shell:CompanionApp>\n'
