@@ -293,7 +293,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "^24.24.0"
 
       - name: Test and pack
         env:
@@ -414,7 +414,7 @@ jobs:
       # No registry-url: it writes a token line to .npmrc, and there is no token.
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "^24.24.0"
 
       - name: Publish @laching/landing
         env:
