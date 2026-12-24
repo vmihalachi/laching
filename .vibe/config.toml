@@ -1,0 +1,5 @@
+[[mcp_servers]]
+name = "microsoft-learn"
+transport = "streamable-http"
+url = "https://learn.microsoft.com/api/mcp"
+prompt = "Current Microsoft documentation for Azure, .NET, ASP.NET Core, and Entity Framework Core"

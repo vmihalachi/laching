@@ -6,7 +6,7 @@ Kotlin the scheduler subset. Separate `web/` packages serve Adjudeca behind Clou
 
 ## Generated files
 
-The hook requires ranges for generated files and text over 600 lines. Regenerate `conformance/*/` vectors
+Where configured, the hook requires ranges for generated files and text over 600 lines; otherwise follow the same limit manually. Regenerate `conformance/*/` vectors
 with `scripts/conformance.sh` and `Sources/LachingTesting/Fixtures/Fixture{Vector,Raster}Art.swift`
 with `scripts/fixture-art.sh`. Never edit vectors by hand.
 
@@ -34,8 +34,11 @@ Swift products live in `Sources/` with `Tests/<Product>Tests/`. See `docs/layout
 
 ## Commands
 
-- Run `scripts/verify.sh` for changed paths (`--all` for everything). Fix Stop hook failures
-  (`--fast` on edited files). Set `git config core.hooksPath .githooks` once for `--fast --staged` pre-commit.
+- Run `scripts/verify.sh` for changed paths (`--all` for everything). Fix what it reports (`--fast` on edited
+  files; where configured, a Stop hook runs the same check). Set `git config core.hooksPath .githooks` once for
+  `--fast --staged` pre-commit.
+- For Azure, .NET, ASP.NET Core, or Entity Framework Core, use current Microsoft documentation: the
+  `microsoft-learn` MCP server where available, otherwise the official website.
 - `python3 scripts/lint.py --install "$HOME/.local/bin"` installs the checksum-pinned actionlint, ShellCheck and Ruff
   on Linux x86-64 or Apple silicon. Put that directory on PATH. `python3 scripts/lint.py` requires the pins and
   checks workflows, shell, Python and local site links. `scripts/verify.sh` selects by path and reports missing pins.
@@ -88,7 +91,7 @@ The short form; the full rules with their examples are in `docs/conventions.md`.
 - **Versioning:** SemVer, one tag per release, no changelog file: the release notes are the merged pull requests'
   titles, so label a breaking one `breaking`. A change never bumps or tags. The full rule is in `docs/conventions.md`,
   releasing in the `release` skill.
-- App hooks block foreground `sleep` and polling loops. Background long jobs and report their results.
+- Where configured, app hooks block foreground `sleep` and polling loops; otherwise avoid them yourself. Background long jobs and report their results.
 
 - Formatting is enforced in CI: `.swift-format` (4 spaces, 140 columns), `dotnet/.editorconfig`, `web/.editorconfig`
   and `kotlin/.editorconfig` (ktlint).
