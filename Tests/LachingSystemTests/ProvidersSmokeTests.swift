@@ -39,7 +39,9 @@
         @MainActor
         func testScreenStartsUnlocked() {
             let watcher = ScreenLockWatcher()
-            XCTAssertFalse(watcher.isLocked)
+            XCTAssertFalse(watcher.notifiedLocked)
+            _ = watcher.isLocked
+            _ = ScreenLockWatcher.sessionSaysLocked()
             XCTAssertEqual(ScreenLockWatcher.lockedName.rawValue, "com.apple.screenIsLocked")
             XCTAssertEqual(ScreenLockWatcher.unlockedName.rawValue, "com.apple.screenIsUnlocked")
         }

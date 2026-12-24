@@ -167,6 +167,23 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool WTSUnRegisterSessionNotification(nint hwnd);
 
+    /// <summary>DESKTOP_READ: read access to a desktop.</summary>
+    public const uint DESKTOP_READ = 0x0001;
+
+    /// <summary>ERROR_ACCESS_DENIED: OpenInputDesktop fails with it while the input desktop is Winlogon.</summary>
+    public const int ERROR_ACCESS_DENIED = 5;
+
+    [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint OpenInputDesktop(
+        string? desktop,
+        [MarshalAs(UnmanagedType.Bool)] bool inherit,
+        uint desiredAccess
+    );
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CloseDesktop(nint desktop);
+
     // MARK: Notification area icon and its menu
 
     public const uint NIM_ADD = 0;
