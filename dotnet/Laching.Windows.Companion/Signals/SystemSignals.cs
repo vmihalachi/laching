@@ -12,8 +12,8 @@ public sealed class SystemAudioOutput : IAudioOutputState
 }
 
 /// <summary>
-/// Whether the session is locked (<see cref="IScreenLock"/>) over <see cref="SessionLockWatcher"/>. Create it on the UI
-/// thread. It starts as unlocked, as the app can't be running at sign-in with the session locked.
+/// Whether the session is locked (<see cref="IScreenLock"/>) over <see cref="SessionLockWatcher"/>, which asks the
+/// input desktop when it can tell and falls back to the session notifications. Create it on the UI thread.
 /// </summary>
 public sealed class SystemScreenLock : IScreenLock, IDisposable
 {
