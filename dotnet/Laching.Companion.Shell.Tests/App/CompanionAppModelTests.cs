@@ -107,13 +107,15 @@ public sealed class CompanionAppModelTests
     private FakeHost<FixtureWindow> host => fixture.Host;
     private ManualTimers timers => fixture.Timers;
 
-    private FixtureModel MakeModel(PhraseBank? bank = null, Action<CompanionSettings>? configure = null, IChimePlaying? blip = null)
+    private FixtureModel MakeModel(
+        PhraseBank? bank = null, Action<CompanionSettings>? configure = null, IChimePlaying? blip = null, IScreenLock? screen = null)
     {
         fixture = new CompanionModelFixture<FixtureWindow>(Catalog);
         settings = new CompanionSettings(fixture.Store, Fixture.Defaults) { HasCompletedOnboarding = true };
         configure?.Invoke(settings);
+        var signals = screen is null ? fixture.Signals : new SignalHub(idle, busy, null, screen, null, null, timers);
         return new FixtureModel(
-            settings, bank ?? Lines, host, clock, idle, busy, speaker, blip ?? chime, notifier, fixture.Signals, fixture.Purchases, fixture.TimeZone);
+            settings, bank ?? Lines, host, clock, idle, busy, speaker, blip ?? chime, notifier, signals, fixture.Purchases, fixture.TimeZone);
     }
 
     /// <summary>Ticks once a minute for <paramref name="minutes"/>.</summary>
@@ -393,6 +395,37 @@ public sealed class CompanionAppModelTests
         Assert.Equal(1, speaker.Stops);
         Assert.False(model.IsSpeaking);
         Assert.False(model.IsVoicing);
+    }
+
+    [Fact]
+    public void LockingMidLineCutsSpeechEvenWithoutABusyChange()
+    {
+        var screen = new FakeScreenLock();
+        var model = MakeModel(screen: screen);
+        model.SayNow();
+        timers.Advance(1);
+        Assert.True(model.IsSpeaking);
+        screen.IsLocked = true;
+        timers.Advance(1);
+        Assert.Equal(1, speaker.Stops);
+        Assert.False(model.IsSpeaking);
+        Assert.False(model.IsVoicing);
+        Assert.False(model.Signals.IsWatchingBusy);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GoingFullScreenMidLineHonorsTheSetting(bool hush)
+    {
+        var model = MakeModel(configure: s => s.HushInFullScreen = hush);
+        model.SayNow();
+        busy.Reasons = [BusyReason.FullScreen];
+        timers.Advance(1);
+        Assert.Equal(!hush, model.IsSpeaking);
+        Assert.Equal(!hush, model.IsVoicing);
+        Assert.Equal(hush ? 1 : 0, speaker.Stops);
+        speaker.Finish();
     }
 
     [Fact]

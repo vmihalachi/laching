@@ -1,7 +1,7 @@
 #if os(macOS)
     import AppKit
     import LachingCompanion
-    import LachingCompanionUI
+    @testable import LachingCompanionUI
     import LachingCore
     import LachingShell
     import LachingStore
@@ -325,6 +325,32 @@
             XCTAssertEqual(speaker.stops, 1)
             XCTAssertFalse(model.isSpeaking)
             XCTAssertFalse(model.isVoicing)
+        }
+
+        func testLockingMidLineCutsSpeechEvenWithoutABusyChange() {
+            let model = makeModel()
+            model.sayNow()
+            model.signals.pollBusy()
+            XCTAssertTrue(model.isSpeaking)
+            model.signals.isScreenLocked = { true }
+            model.signals.pollBusy()
+            XCTAssertEqual(speaker.stops, 1)
+            XCTAssertFalse(model.isSpeaking)
+            XCTAssertFalse(model.isVoicing)
+            XCTAssertFalse(model.signals.isWatchingBusy)
+        }
+
+        func testGoingFullScreenMidLineHonorsTheSetting() {
+            for hush in [true, false] {
+                let model = makeModel { $0.hushInFullScreen = hush }
+                model.sayNow()
+                busy.reasons = [.fullScreen]
+                model.signals.pollBusy()
+                XCTAssertEqual(model.isSpeaking, !hush)
+                XCTAssertEqual(model.isVoicing, !hush)
+                XCTAssertEqual(speaker.stops, hush ? 1 : 0)
+                speaker.finish()
+            }
         }
 
         func testShhCutsTheCurrentLine() {

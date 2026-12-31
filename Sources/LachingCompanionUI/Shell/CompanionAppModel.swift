@@ -726,6 +726,11 @@
         /// Every poll of the busy watch: a change refreshes everything; while busy, the presence learns the moment, so
         /// the character comes back 10 s after the call really ended.
         private func busyPolled(_ reasons: Set<BusyReason>, changed: Bool) {
+            // The screen can lock without a change in the busy reasons. Only probe it while speaking.
+            if isSpeaking, (settings.hushInFullScreen && reasons.contains(.fullScreen)) || signals.isScreenLocked() {
+                stopSpeaking()
+                return
+            }
             if changed {
                 refreshStatus()
             } else if !reasons.isEmpty {

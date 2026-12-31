@@ -909,6 +909,12 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     /// </summary>
     private void BusyPolled(IReadOnlySet<BusyReason> reasons, bool changed)
     {
+        // The screen can lock without a change in the busy reasons. Only probe it while speaking.
+        if (IsSpeaking && ((Settings.HushInFullScreen && reasons.Contains(BusyReason.FullScreen)) || Signals.IsScreenLocked))
+        {
+            StopSpeaking();
+            return;
+        }
         if (changed)
             RefreshStatus();
         else if (reasons.Count > 0)
