@@ -89,7 +89,9 @@
                 return false
             })
 
-        private func makeModel(bank: PhraseBank = lines, configure: (CompanionSettings) -> Void = { _ in }) -> FixtureModel {
+        private func makeModel(
+            bank: PhraseBank = lines, blip: (any ChimePlaying)? = nil, configure: (CompanionSettings) -> Void = { _ in }
+        ) -> FixtureModel {
             fixture = CompanionModelFixture(catalog: Self.catalog)
             settings = CompanionSettings(store: fixture.store, defaults: .fixture)
             settings.hasCompletedOnboarding = true
@@ -100,7 +102,7 @@
                 roles: WindowRoles(home: .home, onboarding: .onboarding, settings: .settings, support: .support),
                 configuration: FixtureModel.configuration, clock: clock, idle: fixture.idle, busy: busy, calendar: calendar,
                 speaker: speaker,
-                chime: chime, notifier: notifier, signals: fixture.signals, purchases: fixture.purchases,
+                chime: blip ?? chime, notifier: notifier, signals: fixture.signals, purchases: fixture.purchases,
                 voices: VoiceLibrary(folder: nil, language: "en", allowTesting: true), seed: fixture.seed,
                 schedule: { [unowned self] _, work in beats.append(work) })
         }
@@ -146,6 +148,80 @@
             model.sayNow()
             XCTAssertEqual(chime.played, ["blip"])
             XCTAssertEqual(speaker.spoken.count, 1)
+        }
+
+        func testACallDuringTheBlipPreventsSpeech() throws {
+            let blip = DelayedBlip()
+            let model = makeModel(blip: blip) { $0.channels = [.voice, .chime] }
+            model.sayNow()
+            let finish = try XCTUnwrap(blip.completion)
+            busy.reasons = [.call]
+            finish()
+            XCTAssertTrue(speaker.spoken.isEmpty)
+            XCTAssertFalse(model.isSpeaking)
+            XCTAssertEqual(model.mood, .hushedForCall)
+        }
+
+        private final class DelayedBlip: ChimePlaying {
+            var completion: (() -> Void)?
+            func play(_ sound: String, volume: Double, completion: (() -> Void)?) { self.completion = completion }
+            func stop() { completion = nil }
+        }
+
+        func testACallStartingJustBeforeThePunchlineCutsItBeforeTheNextPoll() {
+            let model = makeModel(bank: PhraseBank([PhraseBank.fixture["joke-1"]!]))
+            model.sayNow()
+            speaker.finish()
+            busy.reasons = [.call]
+            beats.removeFirst()()
+            XCTAssertEqual(speaker.spoken, ["Fixture joke, setup"])
+            XCTAssertEqual(model.bubble, "Fixture joke, setup")
+            XCTAssertFalse(model.isSpeaking)
+            XCTAssertFalse(model.isVoicing)
+            XCTAssertEqual(model.mood, .hushedForCall)
+            busy.reasons = []
+            model.sayNow()
+            XCTAssertTrue(model.isVoicing)
+        }
+
+        func testADelayedNotificationRespectsTheFullScreenSetting() {
+            for hush in [true, false] {
+                let model = makeModel { $0.hushInFullScreen = hush }
+                let joke = PhraseBank.fixture["joke-1"]!
+                let plan = ChannelPlan(speak: false, chime: false, notify: true)
+                model.performer.perform(Delivery(phrase: joke, trigger: .due, plan: plan), settings: settings, voice: nil)
+                busy.reasons = [.fullScreen]
+                beats.removeFirst()()
+                if hush {
+                    XCTAssertTrue(notifier.posted.isEmpty)
+                    XCTAssertEqual(model.bubble, "Fixture joke, setup")
+                } else {
+                    XCTAssertEqual(notifier.posted, ["Fixture joke, setup\nFixture joke, punchline"])
+                }
+            }
+        }
+
+        func testAnAutomaticJokeDoesNotCountItsOwnSetupAsOtherSpeech() {
+            let model = makeModel()
+            let joke = PhraseBank.fixture["joke-1"]!
+            let plan = ChannelPlan(speak: true, chime: false, notify: true)
+            model.performer.perform(Delivery(phrase: joke, trigger: .due, plan: plan), settings: settings, voice: nil)
+            speaker.finish()
+            XCTAssertTrue(model.isSpeaking)
+            beats.removeFirst()()
+            XCTAssertEqual(speaker.spoken, ["Fixture joke, setup", "Fixture joke, punchline"])
+            XCTAssertEqual(notifier.posted, ["Fixture joke, setup\nFixture joke, punchline"])
+        }
+
+        func testAButtonPressOnACallStillShowsBothPartsSilently() {
+            let model = makeModel(bank: PhraseBank([PhraseBank.fixture["joke-1"]!]))
+            busy.reasons = [.call]
+            model.sayNow()
+            XCTAssertEqual(model.bubble, "Fixture joke, setup")
+            beats.removeFirst()()
+            XCTAssertEqual(model.bubble, "Fixture joke, punchline")
+            XCTAssertTrue(speaker.spoken.isEmpty)
+            XCTAssertTrue(notifier.posted.isEmpty)
         }
 
         func testATickOnACallDeliversNothing() {

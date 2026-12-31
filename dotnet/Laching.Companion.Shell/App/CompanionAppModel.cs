@@ -153,6 +153,7 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
             BlipSound = configuration.Sounds.Blip,
         };
         Performer.OnBubble = ShowBubble;
+        Performer.ContinueDelivery = ContinueDelivery;
         Performer.OnSpeechStarted = SpeechStarted;
         Performer.OnSpeechFinished = SpeechFinished;
         Performer.OnVoicingChanged = VoicingChanged;
@@ -395,6 +396,23 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     /// Call it when the app's voice preference changes.
     /// </summary>
     public void RefreshVoice() => Coordinator.UnavailableIDs = Performer.UnavailableIds(Voice);
+
+    /// <summary>
+    /// A call can start before the next busy poll. Judge the pending part without counting this line against
+    /// itself, checking whether speech is still allowed even for a preview with the voice channel off.
+    /// </summary>
+    private bool ContinueDelivery(Trigger trigger, bool speaking)
+    {
+        var snapshot = Signals.Snapshot() with { IsSpeaking = false };
+        if (!Settings.HushInFullScreen && snapshot.Busy.Contains(BusyReason.FullScreen))
+            snapshot = snapshot with { Busy = snapshot.Busy.Where(reason => reason != BusyReason.FullScreen).ToHashSet() };
+        var manners = Settings.Manners with { Channels = Channels.Voice };
+        if (QuietRules.Decide(trigger, snapshot, manners) is Outcome.Deliver delivery && (!speaking || delivery.Plan.Speak))
+            return true;
+        StopSpeaking();
+        RefreshStatus();
+        return false;
+    }
 
     /// <summary>The desktop bubble stays up while the line is said, then lingers.</summary>
     private void SpeechStarted()

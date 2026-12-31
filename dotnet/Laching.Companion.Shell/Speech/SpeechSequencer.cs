@@ -143,6 +143,9 @@ public sealed class SpeechSequencer
             return;
         Speaker.OnFinished = () => PartFinished(current);
         OnPartStarted?.Invoke(index);
+        // The callback may have stopped this sequence or started its replacement.
+        if (current != generation || !IsActive)
+            return;
         var part = parts[index];
         SetVoicing(true); // first: a voice may finish at once
         Speaker.Speak(part.Text, part.Clip, voice.Identifier, voice.Rate, voice.Volume);

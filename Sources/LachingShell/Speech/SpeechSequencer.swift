@@ -106,6 +106,8 @@
             guard current == generation, isActive else { return }
             speaker.onFinished = { [weak self] in self?.partFinished(current) }
             onPartStarted?(index)
+            // The callback may have stopped this sequence or started its replacement.
+            guard current == generation, isActive else { return }
             let part = parts[index]
             voicing = true  // first: a voice may finish at once
             speaker.speak(part.text, clip: part.clip, voiceIdentifier: voice.identifier, rate: voice.rate, volume: voice.volume)

@@ -107,13 +107,13 @@ public sealed class CompanionAppModelTests
     private FakeHost<FixtureWindow> host => fixture.Host;
     private ManualTimers timers => fixture.Timers;
 
-    private FixtureModel MakeModel(PhraseBank? bank = null, Action<CompanionSettings>? configure = null)
+    private FixtureModel MakeModel(PhraseBank? bank = null, Action<CompanionSettings>? configure = null, IChimePlaying? blip = null)
     {
         fixture = new CompanionModelFixture<FixtureWindow>(Catalog);
         settings = new CompanionSettings(fixture.Store, Fixture.Defaults) { HasCompletedOnboarding = true };
         configure?.Invoke(settings);
         return new FixtureModel(
-            settings, bank ?? Lines, host, clock, idle, busy, speaker, chime, notifier, fixture.Signals, fixture.Purchases, fixture.TimeZone);
+            settings, bank ?? Lines, host, clock, idle, busy, speaker, blip ?? chime, notifier, fixture.Signals, fixture.Purchases, fixture.TimeZone);
     }
 
     /// <summary>Ticks once a minute for <paramref name="minutes"/>.</summary>
@@ -163,6 +163,93 @@ public sealed class CompanionAppModelTests
         model.SayNow();
         Assert.Equal(["blip"], chime.Played);
         Assert.Single(speaker.Spoken);
+    }
+
+    [Fact]
+    public void ACallDuringTheBlipPreventsSpeech()
+    {
+        var blip = new DelayedBlip();
+        var model = MakeModel(configure: s => s.Channels = Channels.Voice | Channels.Chime, blip: blip);
+        model.SayNow();
+        Assert.NotNull(blip.Completion);
+        busy.Reasons = [BusyReason.Call];
+        blip.Completion();
+        Assert.Empty(speaker.Spoken);
+        Assert.False(model.IsSpeaking);
+        Assert.Equal(Mood.HushedForCall, model.Mood);
+    }
+
+    private sealed class DelayedBlip : IChimePlaying
+    {
+        public Action? Completion { get; private set; }
+        public void Play(string sound, double volume, Action? completion) => Completion = completion;
+        public void Stop() => Completion = null;
+    }
+
+    [Fact]
+    public void ACallStartingJustBeforeThePunchlineCutsItBeforeTheNextPoll()
+    {
+        var model = MakeModel(bank: new PhraseBank([Fixture.Bank["joke-1"]!]));
+        model.SayNow();
+        speaker.Finish();
+        busy.Reasons = [BusyReason.Call];
+        timers.RunNext();
+        Assert.Equal(["Fixture joke, setup"], speaker.Spoken);
+        Assert.Equal("Fixture joke, setup", model.Bubble);
+        Assert.False(model.IsSpeaking);
+        Assert.False(model.IsVoicing);
+        Assert.Equal(Mood.HushedForCall, model.Mood);
+        busy.Reasons = [];
+        model.SayNow();
+        Assert.True(model.IsVoicing);
+    }
+
+    [Fact]
+    public void ADelayedNotificationRespectsTheFullScreenSetting()
+    {
+        foreach (var hush in new[] { true, false })
+        {
+            var model = MakeModel(configure: s => s.HushInFullScreen = hush);
+            var joke = Fixture.Bank["joke-1"]!;
+            var plan = new ChannelPlan(Speak: false, Chime: false, Notify: true);
+            model.Performer.Perform(new(joke, Trigger.Due, plan), settings, null);
+            busy.Reasons = [BusyReason.FullScreen];
+            timers.Advance(PhraseTiming.PartDelaySeconds(spoken: false, "Fixture joke, setup"));
+            if (hush)
+            {
+                Assert.Empty(notifier.Posted);
+                Assert.Equal("Fixture joke, setup", model.Bubble);
+            }
+            else
+                Assert.Equal(["Fixture joke, setup\nFixture joke, punchline"], notifier.Posted);
+        }
+    }
+
+    [Fact]
+    public void AnAutomaticJokeDoesNotCountItsOwnSetupAsOtherSpeech()
+    {
+        var model = MakeModel();
+        var joke = Fixture.Bank["joke-1"]!;
+        var plan = new ChannelPlan(Speak: true, Chime: false, Notify: true);
+        model.Performer.Perform(new(joke, Trigger.Due, plan), settings, null);
+        speaker.Finish();
+        Assert.True(model.IsSpeaking);
+        timers.RunNext();
+        Assert.Equal(["Fixture joke, setup", "Fixture joke, punchline"], speaker.Spoken);
+        Assert.Equal(["Fixture joke, setup\nFixture joke, punchline"], notifier.Posted);
+    }
+
+    [Fact]
+    public void AButtonPressOnACallStillShowsBothPartsSilently()
+    {
+        var model = MakeModel(bank: new PhraseBank([Fixture.Bank["joke-1"]!]));
+        busy.Reasons = [BusyReason.Call];
+        model.SayNow();
+        Assert.Equal("Fixture joke, setup", model.Bubble);
+        timers.Advance(PhraseTiming.PartDelaySeconds(spoken: false, "Fixture joke, setup"));
+        Assert.Equal("Fixture joke, punchline", model.Bubble);
+        Assert.Empty(speaker.Spoken);
+        Assert.Empty(notifier.Posted);
     }
 
     [Fact]

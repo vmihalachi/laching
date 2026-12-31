@@ -133,6 +133,9 @@
             performer.tuneBubbleText = configuration.tuneBubbleText
             performer.blipSound = configuration.sounds.blip
             performer.onBubble = { [weak self] text in self?.showBubble(text) }
+            performer.continueDelivery = { [weak self] trigger, speaking in
+                self?.continueDelivery(trigger, speaking: speaking) ?? false
+            }
             performer.onSpeechStarted = { [weak self] in self?.speechStarted() }
             performer.onSpeechFinished = { [weak self] in self?.speechFinished() }
             performer.onVoicingChanged = { [weak self] on in self?.voicingChanged(on) }
@@ -305,6 +308,24 @@
             if VoiceLibrary.isDebugBuild, let voice, !coordinator.unavailableIDs.isEmpty {
                 print("voice: \(voices.languageCode)/\(voice.rawValue) pending \(coordinator.unavailableIDs.sorted())")
             }
+        }
+
+        /// A call can start before the next busy poll. Judge the pending part without counting this line against
+        /// itself, checking whether speech is still allowed even for a preview with the voice channel off.
+        private func continueDelivery(_ trigger: Trigger, speaking: Bool) -> Bool {
+            var snapshot = signals.snapshot()
+            snapshot.isSpeaking = false
+            if !settings.hushInFullScreen { snapshot.busy.remove(.fullScreen) }
+            var manners = settings.manners
+            manners.channels = .voice
+            if case .deliver(let plan) = QuietRules.decide(trigger: trigger, snapshot: snapshot, manners: manners),
+                !speaking || plan.speak
+            {
+                return true
+            }
+            stopSpeaking()
+            refreshStatus()
+            return false
         }
 
         /// The desktop bubble stays up while the line is said, then lingers.
