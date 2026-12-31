@@ -95,8 +95,8 @@ public final class CompanionCoordinator {
         return nil
     }
 
-    /// Say something: the toy's button. Restarts the chatter interval. Answers even while a line is being spoken: the
-    /// shell cuts that line before it performs this one (`QuietRules`).
+    /// The button restarts the chatter interval. During Shh the answer stays in the bubble and the pause keeps
+    /// its end time. If a line is being spoken, the shell cuts it before performing this one (`QuietRules`).
     public func poke(snapshot: Snapshot) -> Delivery? {
         scheduler.sessionCompleted()
         return deliver(.buttonPress, snapshot: heeded(snapshot), now: clock.now)
@@ -161,7 +161,9 @@ public final class CompanionCoordinator {
 
     private func deliver(_ trigger: Trigger, snapshot: Snapshot, now: Date) -> Delivery? {
         guard trigger == .buttonPress || scheduler.isWithinActiveHours(now) else { return nil }
-        guard case .deliver(let plan) = QuietRules.decide(trigger: trigger, snapshot: snapshot, manners: settings.manners) else {
+        var manners = settings.manners
+        if trigger == .buttonPress && isShushed { manners.channels = .quiet }
+        guard case .deliver(let plan) = QuietRules.decide(trigger: trigger, snapshot: snapshot, manners: manners) else {
             return nil
         }
         let components = calendar.dateComponents([.hour, .weekday], from: now)

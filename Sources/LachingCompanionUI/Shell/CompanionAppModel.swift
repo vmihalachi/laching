@@ -346,8 +346,9 @@
         public func shush(_ shush: ChatterCadence.Shush) {
             stopSpeaking()
             chime.stop()
+            let confirm = canPreview  // Check before the new pause silences previews.
             coordinator.shush(shush)
-            playChime(configuration.sounds.shh)
+            if confirm { playChime(configuration.sounds.shh) }
             refreshStatus()
         }
 
@@ -399,10 +400,11 @@
             say(line)
         }
 
-        /// Previews may play: nothing busy, the output not muted, nothing being said.
+        /// Skip previews and feedback sounds while away, busy, muted, shushed or already speaking.
         public var canPreview: Bool {
+            guard !coordinator.isShushed, !isSpeaking else { return false }
             let snapshot = signals.snapshot()
-            return snapshot.busy.isEmpty && snapshot.isOutputMuted != true && !isSpeaking
+            return !snapshot.isAway && snapshot.busy.isEmpty && snapshot.isOutputMuted != true
         }
 
         /// Says `phrase` now, the way Settings plays a sample (Test voice): spoken, without a chime or a notification;
@@ -414,10 +416,10 @@
             performer.preview(phrase, settings: settings, voice: voice)
         }
 
-        /// Home appeared: the menu bar glyph waves back, with the hello sound when the chime channel is on.
+        /// Home appeared: the menu bar glyph waves back even when the greeting must be silent.
         public func waveFromHome() {
             statusItem?.wave()
-            playChime(configuration.sounds.hello)
+            if canPreview { playChime(configuration.sounds.hello) }
         }
 
         public func openHome() { windows.show(roles.home) }

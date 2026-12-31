@@ -59,6 +59,22 @@ final class CompanionCoordinatorTests: XCTestCase {
         XCTAssertEqual(run(c, minutes: 19).count, 0)
     }
 
+    func testPokeDuringShhShowsTheBubbleAndKeepsThePause() async {
+        let c = makeCoordinator(start: ConformanceSupport.monday(10)) { $0.channels = [.voice, .chime, .notification] }
+        c.shush(.hour)
+        clock.advance(minutes: 5)
+        XCTAssertNil(c.poke(snapshot: Snapshot(isScreenLocked: true)))
+        let answer = c.poke(snapshot: Snapshot(notificationsAuthorized: true))
+        XCTAssertEqual(answer?.trigger, .buttonPress)
+        XCTAssertEqual(answer?.plan, .bubbleOnly)
+        XCTAssertEqual(c.recentIDs.count, 1)
+        XCTAssertEqual(settings.shushedUntil, ConformanceSupport.monday(11))
+        XCTAssertTrue(c.isShushed)
+        XCTAssertTrue(run(c, minutes: 54).isEmpty)
+        XCTAssertEqual(run(c, minutes: 1).first?.1.trigger, .shushEnd)
+        XCTAssertEqual(c.poke(snapshot: .calm)?.plan.speak, true)
+    }
+
     func testMutedAndUnavailableLinesAndFlavorsTurnedOffNeverPlay() async {
         let pokes = PhraseBank.fixture.phrases(tagged: .buttonPress).map(\.id)
         let c = makeCoordinator(start: ConformanceSupport.monday(10)) { $0.mutedPhraseIDs = Set(pokes.dropFirst(2)) }

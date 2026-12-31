@@ -312,6 +312,38 @@
             XCTAssertEqual(speaker.spoken, [text("general-a1")], "never over a line already playing")
         }
 
+        func testHomeAndPreviewsStayQuietDuringShh() {
+            let model = makeModel { $0.channels = [.voice, .chime] }
+            model.waveFromHome()
+            model.shush(.hour)
+            model.waveFromHome()
+            model.previewChannel(.chime, line: nil)
+            model.previewChannel(.voice, line: PhraseBank.fixture["general-a1"])
+            XCTAssertEqual(chime.played, ["hello", "shh"])
+            XCTAssertTrue(speaker.spoken.isEmpty)
+            XCTAssertTrue(model.isShushed)
+        }
+
+        func testAQuietShhStillTakesEffectDuringACall() {
+            let model = makeModel { $0.channels = [.voice, .chime] }
+            busy.reasons = [.call]
+            model.waveFromHome()
+            model.shush(.hour)
+            XCTAssertTrue(chime.played.isEmpty)
+            XCTAssertTrue(model.isShushed)
+        }
+
+        func testPreviewsStayQuietWhileAway() {
+            let model = makeModel()
+            fixture.idle.idle = QuietRules.awayThreshold
+            model.previewChannel(.chime, line: nil)
+            model.previewChannel(.voice, line: PhraseBank.fixture["general-a1"])
+            XCTAssertTrue(chime.played.isEmpty)
+            XCTAssertTrue(speaker.spoken.isEmpty)
+            fixture.idle.idle = 0
+            XCTAssertTrue(model.canPreview)
+        }
+
         func testDontSayThatAgainMutesTheBubbleLineWithUndo() {
             let model = makeModel()
             model.sayNow()

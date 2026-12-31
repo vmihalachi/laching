@@ -50,7 +50,7 @@ public sealed class CompanionVectorsTests
     {
         Assert.Equal(24, Pickers.Count());
         Assert.Equal(6, Cadences.Count());
-        Assert.Equal(20, Timelines.Count());
+        Assert.Equal(21, Timelines.Count());
         Assert.Equal(4, CharacterFiles.Count());
     }
 }

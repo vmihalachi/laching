@@ -445,8 +445,10 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     {
         StopSpeaking();
         Chime.Stop();
+        var confirm = CanPreview; // Check before the new pause silences previews.
         Coordinator.Shush(shush);
-        PlayChime(Configuration.Sounds.Shh);
+        if (confirm)
+            PlayChime(Configuration.Sounds.Shh);
         RefreshStatus();
     }
 
@@ -522,13 +524,15 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         Say(line);
     }
 
-    /// <summary>Previews may play: nothing busy, the output not muted, nothing being said.</summary>
+    /// <summary>Skip previews and feedback sounds while away, busy, muted, shushed or already speaking.</summary>
     public bool CanPreview
     {
         get
         {
+            if (Coordinator.IsShushed || IsSpeaking)
+                return false;
             var snapshot = Signals.Snapshot();
-            return snapshot.Busy.Count == 0 && snapshot.IsOutputMuted != true && !IsSpeaking;
+            return !snapshot.IsAway && snapshot.Busy.Count == 0 && snapshot.IsOutputMuted != true;
         }
     }
 
@@ -544,11 +548,12 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         Performer.Preview(phrase, Settings, Voice);
     }
 
-    /// <summary>Home appeared: the tray glyph waves back, with the hello sound when the chime channel is on.</summary>
+    /// <summary>Home appeared: the tray glyph waves back even when the greeting must be silent.</summary>
     public void WaveFromHome()
     {
         StatusItem?.Wave();
-        PlayChime(Configuration.Sounds.Hello);
+        if (CanPreview)
+            PlayChime(Configuration.Sounds.Hello);
     }
 
     public void OpenHome() => Windows.Show(Roles.Home);
