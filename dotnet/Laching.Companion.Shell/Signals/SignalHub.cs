@@ -75,12 +75,14 @@ public sealed class SignalHub
     /// </summary>
     public Action<IReadOnlySet<BusyReason>, bool>? OnBusyPoll { get; set; }
 
+    internal bool IsScreenLocked => screenLock?.IsLocked ?? false;
+
     public Snapshot Snapshot() =>
         new()
         {
             Busy = busy.CurrentBusyReasons(),
             IdleSeconds = idle.SecondsSinceLastInput(),
-            IsScreenLocked = screenLock?.IsLocked ?? false,
+            IsScreenLocked = IsScreenLocked,
             IsOutputMuted = audio?.IsOutputMuted(),
             IsSpeaking = IsSpeaking(),
             NotificationsAuthorized = NotificationsAuthorized,

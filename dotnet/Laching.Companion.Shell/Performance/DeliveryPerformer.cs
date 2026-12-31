@@ -75,6 +75,9 @@ public sealed class DeliveryPerformer
     /// </summary>
     public Action<bool>? OnVoicingChanged { get; set; }
 
+    /// <summary>The shell rechecks the room after a blip, a beat or a silent setup. A refusal stops the delivery.</summary>
+    internal Func<Trigger, bool, bool> ContinueDelivery { get; set; } = (_, _) => true;
+
     /// <summary>From the first part until the last finished, beats included.</summary>
     public bool IsSpeaking => Sequencer.IsActive;
 
@@ -89,6 +92,7 @@ public sealed class DeliveryPerformer
     {
         var current = ++generation;
         var phrase = delivery.Phrase;
+        var trigger = delivery.Trigger;
         var plan = delivery.Plan;
         if (phrase.Kind is PhraseKind.Tune tune)
         {
@@ -112,19 +116,21 @@ public sealed class DeliveryPerformer
         {
             if (plan.Chime && BlipSound is { } alone)
                 Chime.Play(alone, settings.SpeechVolume, null);
-            ShowSilently(parts, 0, notify, current);
+            ShowSilently(parts, 0, trigger, notify, current);
             return;
         }
-        void SpeakNow()
+        void SpeakNow(bool afterBlip)
         {
             if (generation != current)
                 return;
-            Say(parts, clips, mouths, settings, notify);
+            if (afterBlip && !ContinueDelivery(trigger, true))
+                return;
+            Say(parts, clips, mouths, settings, trigger, notify);
         }
         if (plan.Chime && BlipSound is { } blip)
-            Chime.Play(blip, settings.SpeechVolume, SpeakNow);
+            Chime.Play(blip, settings.SpeechVolume, () => SpeakNow(afterBlip: true));
         else
-            SpeakNow();
+            SpeakNow(afterBlip: false);
     }
 
     /// <summary>Says <paramref name="phrase"/> now, the way Settings plays a sample: spoken, no chime, no notification.</summary>
@@ -156,14 +162,21 @@ public sealed class DeliveryPerformer
         return clips;
     }
 
-    private void Say(IReadOnlyList<string> parts, IReadOnlyList<string?> clips, IReadOnlyList<IReadOnlyList<int>> mouths, CompanionSettings settings, Action<string>? notify)
+    private void Say(
+        IReadOnlyList<string> parts,
+        IReadOnlyList<string?> clips,
+        IReadOnlyList<IReadOnlyList<int>> mouths,
+        CompanionSettings settings,
+        Trigger trigger,
+        Action<string>? notify)
     {
         var last = parts.Count - 1;
         Sequencer.OnPartStarted = index =>
         {
-            if (index > 0)
-                OnBubble?.Invoke(parts[index]);
-            if (index == last && last > 0)
+            if (index == 0 || !ContinueDelivery(trigger, true))
+                return;
+            OnBubble?.Invoke(parts[index]);
+            if (index == last)
                 notify?.Invoke(string.Join("\n", parts));
         };
         OnSpeechStarted?.Invoke();
@@ -174,18 +187,18 @@ public sealed class DeliveryPerformer
     }
 
     /// <summary>Shows the parts one after the other, each as long as its bubble would stay.</summary>
-    private void ShowSilently(IReadOnlyList<string> parts, int index, Action<string>? notify, int current)
+    private void ShowSilently(IReadOnlyList<string> parts, int index, Trigger trigger, Action<string>? notify, int current)
     {
         if (index + 1 >= parts.Count)
             return;
         timers.After(PhraseTiming.PartDelaySeconds(spoken: false, parts[index]), () =>
         {
-            if (generation != current)
+            if (generation != current || !ContinueDelivery(trigger, false))
                 return;
             OnBubble?.Invoke(parts[index + 1]);
             if (index + 2 == parts.Count)
                 notify?.Invoke(string.Join("\n", parts));
-            ShowSilently(parts, index + 1, notify, current);
+            ShowSilently(parts, index + 1, trigger, notify, current);
         });
     }
 }

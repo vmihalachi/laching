@@ -35,6 +35,8 @@
         /// Audio started (true) or ended (false), from the sequencer: false in the beat between a setup and its
         /// punchline, so the character's mouth moves only while words are heard.
         public var onVoicingChanged: ((Bool) -> Void)?
+        /// The shell rechecks the room after a blip, a beat or a silent setup. A refusal stops the delivery.
+        var continueDelivery: (_ trigger: Trigger, _ speaking: Bool) -> Bool = { _, _ in true }
 
         private let post: ((String) -> Void)?
         private let schedule: SpeechSequencer.Schedule
@@ -73,6 +75,7 @@
             generation += 1
             let current = generation
             let phrase = delivery.phrase
+            let trigger = delivery.trigger
             let plan = delivery.plan
             if case .tune(let sound) = phrase.kind {
                 onBubble?(tuneBubbleText())
@@ -90,17 +93,18 @@
             if parts.count == 1 { notify?(parts[0]) }
             guard let clips else {
                 if plan.chime, let blipSound { chime.play(blipSound, volume: settings.speechVolume, completion: nil) }
-                showSilently(parts, from: 0, notify: notify, generation: current)
+                showSilently(parts, from: 0, trigger: trigger, notify: notify, generation: current)
                 return
             }
-            let speak = { [weak self] in
+            let speak = { [weak self] (afterBlip: Bool) in
                 guard let self, self.generation == current else { return }
-                self.say(parts, clips: clips, mouths: mouths, settings: settings, notify: notify)
+                if afterBlip && !self.continueDelivery(trigger, true) { return }
+                self.say(parts, clips: clips, mouths: mouths, settings: settings, trigger: trigger, notify: notify)
             }
             if plan.chime, let blipSound {
-                chime.play(blipSound, volume: settings.speechVolume) { speak() }
+                chime.play(blipSound, volume: settings.speechVolume) { speak(true) }
             } else {
-                speak()
+                speak(false)
             }
         }
 
@@ -144,13 +148,13 @@
         }
 
         private func say(
-            _ parts: [String], clips: [URL?], mouths: [[Int]], settings: CompanionSettings, notify: ((String) -> Void)?
+            _ parts: [String], clips: [URL?], mouths: [[Int]], settings: CompanionSettings, trigger: Trigger, notify: ((String) -> Void)?
         ) {
             let last = parts.count - 1
             sequencer.onPartStarted = { [weak self] index in
-                guard let self else { return }
-                if index > 0 { self.onBubble?(parts[index]) }
-                if index == last, last > 0 { notify?(parts.joined(separator: "\n")) }
+                guard let self, index > 0, self.continueDelivery(trigger, true) else { return }
+                self.onBubble?(parts[index])
+                if index == last { notify?(parts.joined(separator: "\n")) }
             }
             onSpeechStarted?()
             let speech = parts.indices.map { i in
@@ -162,13 +166,15 @@
         }
 
         /// Shows the parts one after the other, each as long as its bubble would stay.
-        private func showSilently(_ parts: [String], from index: Int, notify: ((String) -> Void)?, generation current: Int) {
+        private func showSilently(
+            _ parts: [String], from index: Int, trigger: Trigger, notify: ((String) -> Void)?, generation current: Int
+        ) {
             guard index + 1 < parts.count else { return }
             schedule(PhraseTiming.partDelay(spoken: false, previousPart: parts[index])) { [weak self] in
-                guard let self, self.generation == current else { return }
+                guard let self, self.generation == current, self.continueDelivery(trigger, false) else { return }
                 self.onBubble?(parts[index + 1])
                 if index + 2 == parts.count { notify?(parts.joined(separator: "\n")) }
-                self.showSilently(parts, from: index + 1, notify: notify, generation: current)
+                self.showSilently(parts, from: index + 1, trigger: trigger, notify: notify, generation: current)
             }
         }
     }

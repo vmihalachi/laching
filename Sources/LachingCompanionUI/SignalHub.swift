@@ -30,7 +30,7 @@
         public let idle: IdleTimeProvider
         public let busy: BusyStateProvider
         private let audio: AudioOutputStateProvider?
-        private let screenLock: ScreenLockWatcher?
+        var isScreenLocked: () -> Bool
         private let power: SystemPowerSource?
         private let appearance: AppearanceWatcher?
         private var lastPower: PowerState?
@@ -56,7 +56,7 @@
             self.idle = idle
             self.busy = busy
             self.audio = audio
-            self.screenLock = screenLock
+            isScreenLocked = { screenLock?.isLocked ?? false }
             self.power = power
             self.appearance = appearance
             lastPower = power?.currentPowerState()
@@ -71,7 +71,7 @@
         public func snapshot() -> Snapshot {
             Snapshot(
                 busy: busy.currentBusyReasons(), idleSeconds: idle.secondsSinceLastInput(),
-                isScreenLocked: screenLock?.isLocked ?? false, isOutputMuted: audio?.isOutputMuted(), isSpeaking: isSpeaking(),
+                isScreenLocked: isScreenLocked(), isOutputMuted: audio?.isOutputMuted(), isSpeaking: isSpeaking(),
                 notificationsAuthorized: notificationsAuthorized)
         }
 
