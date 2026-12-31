@@ -37,7 +37,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`ios-destination.py`](#ios-destinationpy) | The `-destination` for the iOS tests. |
 | [`setup-linux.sh`](#setup-linuxsh) | Prepares a Linux container (cloud agents). |
 | [`store/check.py`](#storecheckpy) | Each field of the store listing against the stores' limits. |
-| [`store/push.py`](#storepushpy) | The store listing to App Store Connect. |
+| [`store/push.py`](#storepushpy) | Pushes the listing and attaches the selected version's build in App Store Connect. |
 | [`store/import.py`](#storeimportpy) | A Partner Center import folder, in parts. |
 | [`store/push-microsoft.py`](#storepush-microsoftpy) | The Microsoft Store through the Partner Center submission API. |
 | [`store/push-google.py`](#storepush-googlepy) | Pushes the Google Play listing and checks the bundle and track before committing a release. |
@@ -749,7 +749,8 @@ name 55 and description 200; Google Play's push is `push-google.py`).
 ### `store/push.py`
 
 App Store Connect (text, in-app purchases, screenshots, previews, review notes, and a universal app's iOS page and
-iPhone and iPad screenshots; `--status` reads only). `--build N` attaches a processed build; right after an upload,
+iPhone and iPad screenshots; `--status` reads only). `--build N` selects a processed build by platform, marketing
+version and build number. A build with the same number on an older iOS version cannot end the wait.
 `--wait-build [minutes]` (30) waits for App Store Connect to process it, asking every 30 seconds, and stops at once on
 a build that ends `FAILED` or `INVALID`. A version's copyright and release type follow `store.apple.copyright` and
 `store.apple.releaseType` when they are set; without one, the version keeps its own.

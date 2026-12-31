@@ -38,7 +38,7 @@ With `store.apple.ios` (a universal app), the iPhone and iPad version page too (
                    when the file exists (without one, App Store search shows the screenshots)
 The iOS version for --version is found or created (--create) like the Mac's, and --build is attached to it too; the
 `review` part sets its App Review notes as well, and --status reports it (screenshots per display type) after the Mac's.
---build attaches a build App Store Connect has processed (VALID). One it doesn't have yet, or is still processing, is
+--build attaches a processed build (VALID) for the selected platform and --version. A missing or processing build is
 reported as a problem and the rest is pushed without it; with --wait-build [minutes] (30 when no number is given) the
 push asks again every 30 seconds until the build is VALID or the time is up, then goes on the same way. A build that
 ends FAILED or INVALID stops the wait at once. The minutes go after the languages, or as --wait-build=45.
@@ -413,7 +413,7 @@ class Sync:
         else:
             sys.exit(f"No {page.name} version {version_string} in App Store Connect; pass --create to add it.")
         if build:
-            self.attach_build(version, build, page.platform)
+            self.attach_build(version, build, page.platform, version_string)
         return version
 
     def first_version(self, version, page):
@@ -421,15 +421,14 @@ class Sync:
         others = self.api.get_all(f"/v1/apps/{self.listing.app_id}/appStoreVersions?filter[platform]={page.platform}")
         return not [v for v in others if v["id"] != version["id"]]
 
-    def processed_build(self, number, platform, marketing_version=None):
-        """The platform's build of that number once App Store Connect has processed it (VALID); None, with the problem
-        recorded, when it isn't there or isn't VALID. With --wait-build it looks again every BUILD_POLL seconds until
+    def processed_build(self, number, platform, marketing_version):
+        """Return the selected version's build once App Store Connect has processed it (VALID). Record the problem
+        and return None if it is missing or unfinished. With --wait-build, look again every BUILD_POLL seconds until
         the build is VALID, ends FAILED or INVALID, or the minutes are up; a look that fails during the wait (the
         network, a busy server) is logged and the next one tried."""
+        # A previous iOS version can already have a valid build with this number while the new one is uploading.
         path = (f"/v1/builds?filter[app]={self.listing.app_id}&filter[version]={number}"
-                f"&filter[preReleaseVersion.platform]={platform}")
-        if marketing_version:
-            path += f"&filter[preReleaseVersion.version]={marketing_version}"
+                f"&filter[preReleaseVersion.platform]={platform}&filter[preReleaseVersion.version]={marketing_version}")
         deadline = None if self.wait_build is None else self.clock() + self.wait_build * 60
         problem = None  # what the last look that got an answer found
         while True:
@@ -440,7 +439,7 @@ class Sync:
                     raise
                 self.log(f"    ! {e}")
             else:
-                if len(builds) > 1 or (marketing_version and builds and builds[0]["attributes"].get("version") != number):
+                if len(builds) > 1 or (builds and builds[0]["attributes"].get("version") != number):
                     self.problems.append(f"Cannot identify a unique {platform} build {number}.")
                     return None
                 state = builds[0]["attributes"].get("processingState") if builds else None
@@ -463,8 +462,8 @@ class Sync:
                 return None
             self.sleep(min(BUILD_POLL, left))
 
-    def attach_build(self, version, number, platform):
-        build = self.selected_build or self.processed_build(number, platform)
+    def attach_build(self, version, number, platform, marketing_version):
+        build = self.selected_build or self.processed_build(number, platform, marketing_version)
         if build is None:
             return
         if version["id"]:
