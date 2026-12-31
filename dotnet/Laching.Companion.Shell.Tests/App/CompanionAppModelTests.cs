@@ -403,6 +403,46 @@ public sealed class CompanionAppModelTests
     }
 
     [Fact]
+    public void HomeAndPreviewsStayQuietDuringShh()
+    {
+        var model = MakeModel(configure: s => s.Channels = Channels.Voice | Channels.Chime);
+        model.Launch(showHome: false);
+        model.WaveFromHome();
+        model.Shush(ChatterCadence.Shush.Hour);
+        model.WaveFromHome();
+        model.PreviewChannel(Channels.Chime, null);
+        model.PreviewChannel(Channels.Voice, Fixture.Bank["general-a1"]);
+        Assert.Equal(2, host.StatusItem!.Waves);
+        Assert.Equal(["hello", "shh"], chime.Played);
+        Assert.Empty(speaker.Spoken);
+        Assert.True(model.IsShushed);
+    }
+
+    [Fact]
+    public void AQuietShhStillTakesEffectDuringACall()
+    {
+        var model = MakeModel(configure: s => s.Channels = Channels.Voice | Channels.Chime);
+        busy.Reasons = [BusyReason.Call];
+        model.WaveFromHome();
+        model.Shush(ChatterCadence.Shush.Hour);
+        Assert.Empty(chime.Played);
+        Assert.True(model.IsShushed);
+    }
+
+    [Fact]
+    public void PreviewsStayQuietWhileAway()
+    {
+        var model = MakeModel();
+        idle.Idle = QuietRules.AwayThresholdSeconds;
+        model.PreviewChannel(Channels.Chime, null);
+        model.PreviewChannel(Channels.Voice, Fixture.Bank["general-a1"]);
+        Assert.Empty(chime.Played);
+        Assert.Empty(speaker.Spoken);
+        idle.Idle = 0;
+        Assert.True(model.CanPreview);
+    }
+
+    [Fact]
     public void DontSayThatAgainMutesTheBubbleLineWithUndo()
     {
         var model = MakeModel();
