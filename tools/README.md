@@ -40,7 +40,7 @@ or `$COMPANION_ROOT`); the schema is [`companion.schema.json`](companion.schema.
 | [`store/push.py`](#storepushpy) | The store listing to App Store Connect. |
 | [`store/import.py`](#storeimportpy) | A Partner Center import folder, in parts. |
 | [`store/push-microsoft.py`](#storepush-microsoftpy) | The Microsoft Store through the Partner Center submission API. |
-| [`store/push-google.py`](#storepush-googlepy) | Google Play through the Play Developer API: the listing, and a bundle to a track. |
+| [`store/push-google.py`](#storepush-googlepy) | Pushes the Google Play listing and checks the bundle and track before committing a release. |
 | [`landing/`](#landing) | `@laching/landing`, a landing page's plumbing as Vite plugins, on npm. |
 | [`hooks/hook.py`](#hookshookpy) | Guards reads and edits, checks changes and flags unverified shell activity. |
 | [`skills/`](#skills) | The generic agent skills an app links next to its own. |
@@ -823,7 +823,10 @@ Google Play through the Play Developer API (`push-google.py status|prepare|relea
   back as Google Play gave it, with its name, release notes and country targeting, and only its status and share of
   users changed: the update replaces the release whole, so what is left out would be cleared. The dry run asks Google
   Play for the tracks and the bundles, names what such a release keeps and writes nothing; without credentials it reads
-  the file alone.
+  the file alone. Before committing, the tool checks the returned SHA-256 and version code of a new upload,
+  then checks that the requested track lists that code once with the requested status and rollout. A mismatch
+  discards the edit. The response describes the open edit. Check the saved track and tester access separately
+  after a successful commit.
 - `status`: the languages, graphics, tracks with their releases, and products Google Play has. A refused track list is
   reported in its place and the rest is printed.
 

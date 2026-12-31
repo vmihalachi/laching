@@ -41,6 +41,7 @@ release  without --apply prints what it would do: against Google Play when the c
          sent back as Google Play gave it, its name, release notes and country targeting included, with only the
          status and the share of users changed: the update replaces the release whole, so what is left out would be
          cleared. A track that already has the release as asked is left alone and nothing is committed.
+         Before commit, checks the upload's SHA-256 and the returned track, version code, status and rollout.
          --not-sent-for-review as for prepare.
 status   prints the languages, graphics, tracks (each with its releases) and products Google Play has. When Google
          Play refuses the track list, it says so with the reason and prints the rest.
@@ -413,13 +414,22 @@ def cmd_release(api: Client | None, store: Listing, args) -> None:
         if not args.apply:
             return
         if code is None:
-            code = api.call("POST", f"edits/{edit}/bundles", query={"uploadType": "media"}, data=data, base=UPLOAD,
-                            content_type=BUNDLE_TYPE)["versionCode"]
+            uploaded = api.call("POST", f"edits/{edit}/bundles", query={"uploadType": "media"}, data=data,
+                                base=UPLOAD, content_type=BUNDLE_TYPE)
+            code = uploaded.get("versionCode")
+            if not code or uploaded.get("sha256") != digest:
+                raise ApiError(f"Google Play did not confirm the version code and SHA-256 of {bundle.name}. "
+                               "Stopping before the track update.")
             print(f"uploaded {bundle.name}: version code {code}")
             release["versionCodes"] = [str(code)]
         # The track goes in the path the way Google's clients send a path parameter (wear:production: wear%3Aproduction).
-        api.call("PUT", f"edits/{edit}/tracks/{urllib.parse.quote(args.track, safe='')}",
-                 {"track": args.track, "releases": [release]})
+        updated = api.call("PUT", f"edits/{edit}/tracks/{urllib.parse.quote(args.track, safe='')}",
+                           {"track": args.track, "releases": [release]})
+        # A staged rollout can leave an earlier release on the same track.
+        matches = [item for item in updated.get("releases", []) if str(code) in item.get("versionCodes", [])]
+        if updated.get("track") != args.track or len(matches) != 1 or not same(matches[0], release):
+            raise ApiError(f"Google Play did not confirm track {args.track} with {describe(release)}. "
+                           "Stopping before commit.")
         query = {"changesNotSentForReview": "true"} if args.not_sent_for_review else None
         api.call("POST", f"edits/{edit}:commit", query=query)
         print(f"committed edit {edit}")

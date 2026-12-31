@@ -62,6 +62,8 @@ class FakeApi:
             return {"bundles": self.bundles}
         if (method, path) == ("POST", "edits/e1/bundles"):
             return {"versionCode": 7, "sha256": hashlib.sha256(data).hexdigest()}
+        if method == "PUT" and path.startswith("edits/e1/tracks/"):
+            return dict(body)
         if (method, path) == ("GET", "edits/e1/listings"):
             return {"listings": self.listings}
         if method == "PUT" and path.startswith("edits/e1/listings/"):
@@ -263,6 +265,48 @@ class ReleaseTests(PushGoogleTestCase):
         self.assertEqual(api.paths("POST")[-1], "edits/e1:commit")
         self.assertNotIn("edits/e1", api.paths("DELETE"), "a committed edit isn't deleted")
         self.assertIn("uploaded app-release.aab: version code 7", out)
+
+    def test_an_unconfirmed_upload_stops_before_the_track_update(self):
+        class Upload(FakeApi):
+            def call(self, method, path, *args, **kwargs):
+                result = super().call(method, path, *args, **kwargs)
+                return self.reply if (method, path) == ("POST", "edits/e1/bundles") else result
+
+        for reply in ({"versionCode": 7, "sha256": "0" * 64}, {"versionCode": 7}, {"sha256": AAB_DIGEST}):
+            with self.subTest(reply=reply):
+                api = Upload()
+                api.reply = reply
+                with self.assertRaisesRegex(push.ApiError, "app-release.aab"):
+                    self.release(api)
+                self.assertEqual(api.paths("PUT"), [])
+                self.assertNotIn("edits/e1:commit", api.paths("POST"))
+                self.assertEqual(api.paths("DELETE"), ["edits/e1"])
+
+    def test_the_track_update_must_confirm_the_requested_release_before_commit(self):
+        class Track(FakeApi):
+            def call(self, method, path, *args, **kwargs):
+                result = super().call(method, path, *args, **kwargs)
+                return self.reply if method == "PUT" else result
+
+        requested = {"versionCodes": ["7"], "status": "inProgress", "userFraction": 0.1}
+        other = {"versionCodes": ["6"], "status": "completed"}
+        for track, releases in (("internal", [requested]), ("production", []), ("production", [other]),
+                                ("production", [{**requested, "versionCodes": ["7", "8"]}]),
+                                ("production", [{**requested, "status": "halted"}]),
+                                ("production", [{**requested, "userFraction": 0.5}]),
+                                ("production", [requested, requested])):
+            with self.subTest(track=track, releases=releases):
+                api = Track()
+                api.reply = {"track": track, "releases": releases}
+                with self.assertRaisesRegex(push.ApiError, "production.*7 inProgress 10%"):
+                    self.release(api, track="production", rollout=10)
+                self.assertNotIn("edits/e1:commit", api.paths("POST"))
+                self.assertEqual(api.paths("DELETE"), ["edits/e1"])
+
+        api = Track(bundles=[{"versionCode": 7, "sha256": AAB_DIGEST}])
+        api.reply = {"track": "production", "releases": [other, {**requested, "name": "New"}]}
+        self.release(api, track="production", rollout=10)
+        self.assertEqual(api.paths("POST"), ["edits", "edits/e1:commit"])
 
     def test_a_rollout_under_100_is_a_staged_release(self):
         api = FakeApi()
