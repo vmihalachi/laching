@@ -63,6 +63,12 @@ final class ConformanceTests: XCTestCase {
         let quiet = try ConformanceSupport.decode(QuietTimeline.Vector.self, from: XCTUnwrap(files["quiet/sequence-delivered.json"]))
         let ids = quiet.steps.flatMap(\.deliveries).map(\.id)
         XCTAssertTrue(ids.contains("joke-1"), "\(ids)")
+        let shh = try ConformanceSupport.decode(QuietTimeline.Vector.self, from: XCTUnwrap(files["quiet/say-more-during-shh.json"]))
+        let presses = shh.steps.flatMap(\.deliveries).filter { $0.trigger == "buttonPress" }
+        XCTAssertEqual(presses.map(\.speak), [false, true])
+        XCTAssertEqual(presses.map(\.chime), [false, true])
+        XCTAssertFalse(presses.contains(where: \.notify))
+        XCTAssertEqual(shh.steps.map(\.isShushed), [true, true, false, false])
         let italian = try ConformanceSupport.decode(QuietTimeline.Vector.self, from: XCTUnwrap(files["quiet/italian-afternoon.json"]))
         XCTAssertEqual(italian.language, "it")
         XCTAssertTrue(italian.steps.flatMap(\.deliveries).contains { ["it-only", "joke-it"].contains($0.id) })

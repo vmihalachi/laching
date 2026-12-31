@@ -141,8 +141,8 @@ public sealed class CompanionCoordinator
     }
 
     /// <summary>
-    /// Say something: the toy's button. Restarts the chatter interval. Answers even while a line is being spoken: the
-    /// shell cuts that line before it performs this one (<see cref="QuietRules"/>).
+    /// The button restarts the chatter interval. During Shh the answer stays in the bubble and the pause keeps
+    /// its end time. If a line is being spoken, the shell cuts it before performing this one (<see cref="QuietRules"/>).
     /// </summary>
     public Delivery? Poke(Snapshot snapshot)
     {
@@ -215,7 +215,10 @@ public sealed class CompanionCoordinator
     {
         if (trigger != Trigger.ButtonPress && !Scheduler.IsWithinActiveHours(now))
             return null;
-        if (QuietRules.Decide(trigger, snapshot, Settings.Manners) is not Outcome.Deliver deliver)
+        var manners = Settings.Manners;
+        if (trigger == Trigger.ButtonPress && IsShushed)
+            manners = manners with { Channels = Channels.Quiet };
+        if (QuietRules.Decide(trigger, snapshot, manners) is not Outcome.Deliver deliver)
             return null;
         var local = TimeZoneInfo.ConvertTime(now, timeZone);
         var context = new PhraseContext(local.Hour, (int)local.DayOfWeek + 1, deliver.Plan.Chime, Settings.Skin, Language)

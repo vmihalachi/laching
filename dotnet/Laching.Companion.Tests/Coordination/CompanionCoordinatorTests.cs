@@ -74,6 +74,24 @@ public sealed class CompanionCoordinatorTests
     }
 
     [Fact]
+    public void PokeDuringShhShowsTheBubbleAndKeepsThePause()
+    {
+        var c = Make(Monday(10), configure: s => s.Channels = Channels.Voice | Channels.Chime | Channels.Notification);
+        c.Shush(ChatterCadence.Shush.Hour);
+        clock.AdvanceMinutes(5);
+        Assert.Null(c.Poke(new Snapshot { IsScreenLocked = true }));
+        var answer = c.Poke(new Snapshot { NotificationsAuthorized = true });
+        Assert.Equal(Trigger.ButtonPress, answer?.Trigger);
+        Assert.Equal(ChannelPlan.BubbleOnly, answer?.Plan);
+        Assert.Single(c.RecentIDs);
+        Assert.Equal(Monday(11), settings.ShushedUntil);
+        Assert.True(c.IsShushed);
+        Assert.Empty(Run(c, 54));
+        Assert.Equal(Trigger.ShushEnd, Assert.Single(Run(c, 1)).Delivery.Trigger);
+        Assert.True(c.Poke(Snapshot.Calm)?.Plan.Speak);
+    }
+
+    [Fact]
     public void MutedAndUnavailableLinesAndFlavorsTurnedOffNeverPlay()
     {
         var pokes = Fixture.Bank.Tagged(Tag.ButtonPress).Select(p => p.Id).ToArray();

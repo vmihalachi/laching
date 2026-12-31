@@ -91,5 +91,5 @@ the fixture's own picker and quiet cases.
 
 The fixture cases cover what sunnysays' did, re-expressed over fixture ids, plus `sequence-picked`,
 `skin-restricted-dropped`/`-kept` and `language-scoped-dropped`/`-kept` (picker) and `sequence-delivered`,
-`italian-afternoon` and `say-more-while-speaking` (quiet: a button press is delivered mid-line, where the shell cuts
-the line being said; any other trigger still waits for the speech to end).
+`italian-afternoon`, `say-more-while-speaking` and `say-more-during-shh` (quiet). A button press can interrupt
+speech. During Shh it only shows the bubble. After Wake, the next press uses the selected channels again.

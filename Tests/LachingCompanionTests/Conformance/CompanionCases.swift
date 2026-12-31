@@ -140,8 +140,7 @@ enum CompanionCases: CompanionVectors {
     }
 
     /// The fixture's own timelines: a two-part joke delivered by the button, keyed on its id like any line, the
-    /// Italian lines in an Italian afternoon, and a notified line's Say more pressed while the line is still heard
-    /// (answered at once; an event at the same moment still waits for the speech to end).
+    /// Italian lines in an Italian afternoon, and Say more while speaking or during Shh.
     static let quietExtras: [QuietTimeline.Case] = [
         .init(
             name: "sequence-delivered", start: (2026, 9, 30, 16, 0), seed: 3,
@@ -162,6 +161,19 @@ enum CompanionCases: CompanionVectors {
                 return s
             }(),
             steps: [QuietTimeline.Input(advance: QuietTimeline.minute, action: "tick", repeat: 180)]),
+        .init(
+            name: "say-more-during-shh", start: (2026, 9, 28, 10, 0), seed: 3,
+            settings: {
+                var s = QuietTimeline.Settings(defaults)
+                s.channels = ["voice", "chime", "notification"]
+                return s
+            }(),
+            steps: [
+                QuietTimeline.Input(advance: 0, action: "shush", argument: "untilISay"),
+                QuietTimeline.Input(advance: QuietTimeline.minute, action: "poke"),
+                QuietTimeline.Input(advance: 0, action: "wake"),
+                QuietTimeline.Input(advance: 0, action: "poke"),
+            ]),
         .init(
             name: "say-more-while-speaking", start: (2026, 9, 28, 10, 0), seed: 3,
             settings: {
