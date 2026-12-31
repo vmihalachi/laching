@@ -101,7 +101,8 @@ class FakeApi:
             return self.children("inAppPurchases", self.app_id)
         if path == "/v1/builds":
             return matching(self.children("builds", self.app_id),
-                            {"filter[version]": "version", "filter[preReleaseVersion.platform]": "platform"})
+                            {"filter[version]": "version", "filter[preReleaseVersion.platform]": "platform",
+                             "filter[preReleaseVersion.version]": "marketingVersion"})
         kind = path.rsplit("/", 1)[1]
         parent_id = path.rsplit("/", 2)[1]
         if path.startswith("/v1/appAssetLibraries/") and kind == "images":
@@ -382,8 +383,8 @@ class StoreTests(FixtureAppTestCase):
             for name in shots:
                 (folder / "en" / name).write_bytes(PNG + name.encode())
         api, mac = self.setup_app()
-        api.add("builds", {"version": "4", "platform": "MAC_OS", "processingState": "VALID"}, self.listing.app_id)
-        api.add("builds", {"version": "4", "platform": "IOS", "processingState": "VALID"}, self.listing.app_id)
+        self.add_build(api, "VALID")
+        self.add_build(api, "VALID", platform="IOS")
         sync = push.Sync(self.listing, api, apply=True, log=discard)
         with self.assertRaises(SystemExit, msg="no iOS version without --create"):
             sync.version("1.0.2", False, None, sync.ios)
@@ -488,8 +489,9 @@ class StoreTests(FixtureAppTestCase):
 
     # MARK: --wait-build
 
-    def add_build(self, api, state):
-        return api.add("builds", {"version": "4", "platform": "MAC_OS", "processingState": state}, self.listing.app_id)
+    def add_build(self, api, state, platform="MAC_OS", version="1.0.2", number="4"):
+        return api.add("builds", {"version": number, "platform": platform, "marketingVersion": version,
+                                  "processingState": state}, self.listing.app_id)
 
     def waiting(self, api, minutes, steps=()):
         """A Sync that waits `minutes` for a build, on a clock only its sleep moves: each sleep runs the next of
@@ -522,6 +524,23 @@ class StoreTests(FixtureAppTestCase):
                                          "build 4 is INVALID: App Store Connect won't process it further, "
                                          "upload a new build number"], "a build that ended isn't one to wait for")
         self.assertFalse(self.attached(api, version))
+
+    def test_wait_build_ignores_the_same_ios_build_number_on_an_earlier_version(self):
+        self.enable_ios()
+        api, _ = self.setup_app()
+        version = api.add("appStoreVersions", {"platform": "IOS", "versionString": "1.0.2",
+                                               "appVersionState": "PREPARE_FOR_SUBMISSION"}, self.listing.app_id)
+        self.add_build(api, "VALID", platform="IOS", version="1.0.1")
+        builds = []
+        sync, slept, _ = self.waiting(api, 5, [
+            lambda: builds.append(self.add_build(api, "PROCESSING", platform="IOS")),
+            lambda: builds[0]["attributes"].update(processingState="VALID")])
+        with mock.patch.object(api, "request", wraps=api.request) as request:
+            sync.version("1.0.2", False, "4", sync.ios)
+        self.assertEqual(sync.problems, [])
+        self.assertEqual(slept, [30, 30])
+        request.assert_called_with("PATCH", f"/v1/appStoreVersions/{version['id']}/relationships/build",
+                                   {"data": {"type": "builds", "id": builds[0]["id"]}})
 
     def test_wait_build_asks_again_until_the_build_is_valid(self):
         api, version = self.setup_app()
@@ -647,7 +666,8 @@ class StoreTests(FixtureAppTestCase):
                 self.assertEqual(retried.call_count, 4, "the client tries a GET five times")
                 self.assertEqual([line for line in lines if line.startswith("    ! ")],
                                  [f"    ! GET /v1/builds?filter[app]={self.listing.app_id}&filter[version]=4"
-                                  f"&filter[preReleaseVersion.platform]=MAC_OS&limit=200: {error}"])
+                                  f"&filter[preReleaseVersion.platform]=MAC_OS"
+                                  f"&filter[preReleaseVersion.version]=1.0.2&limit=200: {error}"])
                 self.assertEqual(slept, [30, 30])
                 self.assertTrue(self.attached(api, version))
 
@@ -779,7 +799,7 @@ class StoreTests(FixtureAppTestCase):
                 ("MAC_OS", "1.0.2", "32", mac, "Menu bar"), ("IOS", "1.0.2", "15", ios, "Rotate"),
                 ("IOS", "1.0.3", "16", ios, "Rotate")):
             entry["attributes"]["versionString"] = version
-            api.add("builds", {"platform": platform, "version": number, "processingState": "VALID"}, self.listing.app_id)
+            self.add_build(api, "VALID", platform, version, number)
             path = self.review_archive(platform, version, number)
             for mode in ("preview", "apply", "repeat"):
                 api.calls.clear()
