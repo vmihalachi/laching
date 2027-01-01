@@ -94,6 +94,38 @@ public sealed class GlyphAnimationTests
         Assert.Equal(0, timers.RepeatingCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReducingMotionDuringALineOrWaveHoldsTheFirstFrame(bool talking)
+    {
+        var animation = Make();
+        animation.Show(Mood.Awake, talking);
+        if (!talking)
+            animation.Wave();
+        timers.Advance(0.5);
+        Assert.True(Last.Frame > 1);
+
+        reduceMotion = true;
+        timers.Advance(GlyphAnimation.FrameInterval);
+        Assert.Equal((Mood.Talking, 1), Last);
+        Assert.Equal(0, timers.RepeatingCount);
+        var count = drawn.Count;
+        timers.Advance(0.25);
+        Assert.Equal(count, drawn.Count);
+
+        if (talking)
+            animation.Show(Mood.Awake, talking: false);
+        else
+            timers.Advance(GlyphAnimation.WaveSeconds);
+        Assert.Equal((Mood.Awake, 0), Last);
+
+        reduceMotion = false;
+        animation.Show(Mood.Awake, talking: true);
+        timers.Advance(GlyphAnimation.FrameInterval);
+        Assert.Equal((Mood.Talking, 2), Last);
+    }
+
     [Fact]
     public void ANewMoodRedrawsAtOnce()
     {

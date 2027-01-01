@@ -27,7 +27,7 @@ public sealed class TrayStatusItem : IStatusItem, IDisposable
     /// <param name="toolTip">The app's name or the character's, already localized.</param>
     /// <param name="panel">The panel's view, made the first time it opens; it keeps the size it asks for.</param>
     /// <param name="timers">For the glyph's frames.</param>
-    /// <param name="reduceMotion">Read when the frames start; <see cref="Shell.ReduceMotion.IsOn"/> by default.</param>
+    /// <param name="reduceMotion">Read when the frames start and before each step. Defaults to <see cref="Shell.ReduceMotion.IsOn"/>.</param>
     /// <param name="queue">The UI thread's queue; the current thread's by default.</param>
     /// <param name="windowClassName">The icon's hidden window's class name, unique within the process.</param>
     public TrayStatusItem(
