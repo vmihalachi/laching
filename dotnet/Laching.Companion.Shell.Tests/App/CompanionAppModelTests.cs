@@ -568,6 +568,31 @@ public sealed class CompanionAppModelTests
     }
 
     [Fact]
+    public void AnOpenPanelRefreshesTheReturnTimeAtLocalMidnight()
+    {
+        var model = MakeModel(configure: s => s.ShowOnDesktop = true);
+        clock.AdvanceMinutes(12 * 60 + 30); // 22:30 UTC
+        model.HideDesktop(DesktopHide.Hour);
+        var until = model.DesktopHiddenUntil;
+        model.TimeZoneChanged(TimeZoneInfo.FindSystemTimeZoneById("Etc/GMT-1")); // 23:30
+        var displayed = model.DesktopBackLine;
+        Assert.Equal("Back tomorrow", displayed);
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(model.DesktopBackLine))
+                displayed = model.DesktopBackLine;
+        };
+
+        clock.AdvanceMinutes(30);
+        model.RefreshStatus();
+        Assert.Equal(until, model.DesktopHiddenUntil);
+        Assert.Equal("Back at 00:30", displayed);
+        clock.AdvanceMinutes(30);
+        model.RefreshStatus();
+        Assert.Null(displayed);
+    }
+
+    [Fact]
     public void ShowNowEndsAHideForTheRestOfToday()
     {
         var model = MakeModel(configure: s => s.ShowOnDesktop = true);

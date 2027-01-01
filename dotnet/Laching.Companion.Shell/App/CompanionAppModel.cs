@@ -88,6 +88,7 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     private string? desktopBubble;
     private BubbleCountdown? desktopCountdown;
     private DateTimeOffset? desktopHiddenUntil;
+    private string? desktopBackLine;
     private bool followsSystemZone;
     private DateTimeOffset lastZoneCheck;
 
@@ -248,12 +249,11 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
     public DateTimeOffset? DesktopHiddenUntil
     {
         get => desktopHiddenUntil;
-        private set
-        {
-            if (Set(ref desktopHiddenUntil, value))
-                OnPropertyChanged(nameof(DesktopBackLine));
-        }
+        private set => Set(ref desktopHiddenUntil, value);
     }
+
+    /// <summary>The panel row's words while the character is off the desktop for a while.</summary>
+    public string? DesktopBackLine { get => desktopBackLine; private set => Set(ref desktopBackLine, value); }
 
     // For the app (virtual, abstract)
 
@@ -668,8 +668,6 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
                 ApplyAppearance();
                 break;
             case { } name when DesktopSettings.Contains(name):
-                if (name == nameof(CompanionSettings.ShowOnDesktop))
-                    OnPropertyChanged(nameof(DesktopBackLine));
                 RefreshStatus();
                 break;
         }
@@ -714,7 +712,6 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         Coordinator.TimeZone = zone;
         followsSystemZone = zone.Id == TimeZoneInfo.Local.Id;
         OnPropertyChanged(nameof(TimeZone));
-        OnPropertyChanged(nameof(DesktopBackLine));
         RefreshStatus();
     }
 
@@ -741,10 +738,11 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         snapshot ??= Signals.Snapshot();
         IsShushed = Coordinator.IsShushed;
         Mood = Coordinator.Mood(snapshot);
+        var endOfToday = Coordinator.Scheduler.EndOfToday;
         StatusLine = StatusLineFor(
-            Coordinator.Scheduler.Status, snapshot, clock.Now, TimeZone, Coordinator.Scheduler.EndOfToday, Configuration.Status);
+            Coordinator.Scheduler.Status, snapshot, clock.Now, TimeZone, endOfToday, Configuration.Status);
         RefreshGlyph();
-        RefreshDesktop(snapshot);
+        RefreshDesktop(snapshot, endOfToday);
     }
 
     /// <summary>
@@ -846,17 +844,14 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
         DesktopCountdown = null;
     }
 
-    /// <summary>The panel row's words while the character is off the desktop for a while.</summary>
-    public string? DesktopBackLine
+    /// <summary>At local midnight the return time can move into today without the hide deadline changing.</summary>
+    private string? BackLine(DateTimeOffset endOfToday)
     {
-        get
-        {
-            if (!Settings.ShowOnDesktop || DesktopHiddenUntil is not { } until)
-                return null;
-            if (until >= Coordinator.Scheduler.EndOfToday)
-                return Configuration.Desktop.BackTomorrow();
-            return Configuration.Desktop.BackAt(TimeZoneInfo.ConvertTime(until, TimeZone));
-        }
+        if (!Settings.ShowOnDesktop || DesktopHiddenUntil is not { } until)
+            return null;
+        if (until >= endOfToday)
+            return Configuration.Desktop.BackTomorrow();
+        return Configuration.Desktop.BackAt(TimeZoneInfo.ConvertTime(until, TimeZone));
     }
 
     /// <summary>Words were delivered: up in the desktop bubble, lingering once they're said (or right away when nothing is spoken).</summary>
@@ -897,11 +892,12 @@ public abstract class CompanionAppModel<TWindow, TSettings> : INotifyPropertyCha
             presence.Update(Settings.ShowOnDesktop, new Snapshot { Busy = reasons }, clock.Now);
     }
 
-    private void RefreshDesktop(Snapshot snapshot)
+    private void RefreshDesktop(Snapshot snapshot, DateTimeOffset endOfToday)
     {
         var shown = presence.Update(Settings.ShowOnDesktop, snapshot, clock.Now);
         IsOnDesktop = shown;
         DesktopHiddenUntil = presence.HiddenUntil;
+        DesktopBackLine = BackLine(endOfToday);
         if (!shown && DesktopBubble is not null)
             ClearDesktopBubble();
         Signals.WatchForDesktop(IsLaunched && Settings.ShowOnDesktop && presence.HiddenUntil is null);
