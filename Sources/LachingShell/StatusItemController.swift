@@ -82,20 +82,19 @@
         private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
         private func startFrames() {
-            frameTimer?.invalidate()
-            frame = 1
+            stopFrames(at: 1)
             guard !reduceMotion else { return }
             frameTimer = Timer.main(after: Self.frameInterval, repeats: true) { [weak self] in self?.step() }
         }
 
-        private func stopFrames() {
+        private func stopFrames(at frame: Int = 0) {
             frameTimer?.invalidate()
             frameTimer = nil
-            frame = 0
+            self.frame = frame
         }
 
         private func step() {
-            frame += 1
+            if reduceMotion { stopFrames(at: 1) } else { frame += 1 }
             redraw()
         }
 

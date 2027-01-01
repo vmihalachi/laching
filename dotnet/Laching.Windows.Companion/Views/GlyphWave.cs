@@ -32,7 +32,13 @@ public sealed partial class GlyphWave : UserControl
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
         timer.Tick += (_, _) =>
         {
-            frame++;
+            if (ReduceMotion.IsOn)
+            {
+                timer.Stop();
+                frame = 1;
+            }
+            else
+                frame++;
             Draw();
         };
         Loaded += (_, _) => Restart();

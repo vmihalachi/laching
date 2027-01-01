@@ -66,26 +66,27 @@ internal sealed class GlyphAnimation(ITimers timers, Func<bool> reduceMotion, Ac
 
     private void StartFrames()
     {
-        frameTimer?.Dispose();
-        frameTimer = null;
-        frame = 1;
+        StopFrames(at: 1);
         if (reduceMotion())
             return;
         frameTimer = timers.Every(
             FrameInterval,
             () =>
             {
-                frame++;
+                if (reduceMotion())
+                    StopFrames(at: 1);
+                else
+                    frame++;
                 Redraw();
             }
         );
     }
 
-    private void StopFrames()
+    private void StopFrames(int at = 0)
     {
         frameTimer?.Dispose();
         frameTimer = null;
-        frame = 0;
+        frame = at;
     }
 
     private void Redraw() => draw(IsAnimating ? Mood.Talking : mood, frame);
