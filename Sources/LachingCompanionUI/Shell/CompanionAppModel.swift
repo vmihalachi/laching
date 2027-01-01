@@ -74,6 +74,8 @@
         public private(set) var desktopCountdown: BubbleCountdown?
         /// The character is off the desktop for a while, until then ("Hide for an hour", "for the rest of today").
         public private(set) var desktopHiddenUntil: Date?
+        /// The panel row's words while the character is off the desktop for a while.
+        public private(set) var desktopBackLine: String?
 
         @ObservationIgnored public let clock: any Clock
         /// The calendar the model and its coordinator read hours and days in, and the status's times are written in;
@@ -570,11 +572,12 @@
             let snapshot = snapshot ?? signals.snapshot()
             isShushed = coordinator.isShushed
             mood = coordinator.mood(snapshot: snapshot)
+            let endOfToday = coordinator.scheduler.endOfToday
             statusLine = Self.statusLine(
                 status: coordinator.scheduler.status, snapshot: snapshot, now: clock.now, calendar: calendar,
-                endOfToday: coordinator.scheduler.endOfToday, copy: configuration.status)
+                endOfToday: endOfToday, copy: configuration.status)
             refreshGlyph()
-            refreshDesktop(snapshot: snapshot)
+            refreshDesktop(snapshot: snapshot, endOfToday: endOfToday)
         }
 
         /// Redraws the menu bar glyph: `glyphCharacter` in `glyphMood`, stepping the talking frames while words are
@@ -669,10 +672,10 @@
             desktopCountdown = nil
         }
 
-        /// The panel row's words while the character is off the desktop for a while.
-        public var desktopBackLine: String? {
+        /// At local midnight the return time can move into today without the hide deadline changing.
+        private func backLine(endOfToday: Date) -> String? {
             guard settings.showOnDesktop, let until = desktopHiddenUntil else { return nil }
-            if until >= coordinator.scheduler.endOfToday { return configuration.desktop.backTomorrow() }
+            if until >= endOfToday { return configuration.desktop.backTomorrow() }
             return configuration.desktop.backAt(until.formatted(Self.time(in: calendar)))
         }
 
@@ -712,10 +715,12 @@
             }
         }
 
-        private func refreshDesktop(snapshot: Snapshot) {
+        private func refreshDesktop(snapshot: Snapshot, endOfToday: Date) {
             let shown = presence.update(enabled: settings.showOnDesktop, snapshot: snapshot, now: clock.now)
             if isOnDesktop != shown { isOnDesktop = shown }
             if desktopHiddenUntil != presence.hiddenUntil { desktopHiddenUntil = presence.hiddenUntil }
+            let line = backLine(endOfToday: endOfToday)
+            if desktopBackLine != line { desktopBackLine = line }
             if !shown, desktopBubble != nil { clearDesktopBubble() }
             signals.watchForDesktop(isLaunched && settings.showOnDesktop && presence.hiddenUntil == nil)
             scheduleDesktopRecheck()

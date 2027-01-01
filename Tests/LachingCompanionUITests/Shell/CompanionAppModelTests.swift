@@ -431,6 +431,32 @@
             XCTAssertNil(model.desktopBackLine)
         }
 
+        func testAnOpenPanelRefreshesTheReturnTimeAtLocalMidnight() throws {
+            let model = makeModel { $0.showOnDesktop = true }
+            clock.advance(minutes: 12 * 60 + 30)  // 22:30 UTC
+            model.hideDesktop(.hour)
+            let until = try XCTUnwrap(model.desktopHiddenUntil)
+            let zone = try ConformanceSupport.calendar("Etc/GMT-1")  // 23:30
+            model.timeZoneChanged(calendar: zone)
+            let refresh = expectation(description: "The panel observes the change of day")
+            withObservationTracking {
+                XCTAssertEqual(model.desktopBackLine, "Back tomorrow")
+            } onChange: {
+                refresh.fulfill()
+            }
+
+            clock.advance(minutes: 30)
+            model.refreshStatus()
+            wait(for: [refresh], timeout: 1)
+            XCTAssertEqual(model.desktopHiddenUntil, until)
+            var time = Date.FormatStyle(date: .omitted, time: .shortened)
+            time.timeZone = zone.timeZone
+            XCTAssertEqual(model.desktopBackLine, "Back at \(until.formatted(time))")
+            clock.advance(minutes: 30)
+            model.refreshStatus()
+            XCTAssertNil(model.desktopBackLine)
+        }
+
         func testShowNowEndsAHideForTheRestOfToday() {
             let model = makeModel { $0.showOnDesktop = true }
             model.hideDesktop(.restOfToday)
